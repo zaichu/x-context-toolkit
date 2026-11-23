@@ -66,6 +66,13 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
 // 確認クリック後にシートが閉じたことを確かめる上限
 const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
 const CONFIRM_CLOSE_POLL_MS = 50
+const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
+const CONFIRM_APPEAR_POLL_MS = 50
+
+const waitNextFrame = (): Promise<void> =>
+  new Promise((resolve) => {
+    window.requestAnimationFrame(() => resolve())
+  })
 
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
@@ -74,53 +81,45 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
     return false
   }
   caretButton.dispatchEvent(createClickEvent())
+  await waitNextFrame()
 
-  return new Promise((resolve) => {
-    let menuClicked = false
-    // 2つの操作を同じ描画前に実行し、メニューと確認シートを画面に出さない
-    window.requestAnimationFrame(() => {
-      const menuItem = findBlockMenuItem(username)
-      if (menuItem) {
-        menuItem.dispatchEvent(createClickEvent())
-        menuClicked = true
+  const menuItem = findBlockMenuItem(username)
+  if (!menuItem) {
+    return false
+  }
+  menuItem.dispatchEvent(createClickEvent())
+
+  const confirmButton = await waitForCondition(
+    () => findBlockConfirmButton() ?? undefined,
+    {
+      timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
+      pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
+      observeTarget: document,
+      observeOptions: { childList: true, subtree: true },
+    },
+  )
+  if (!confirmButton) {
+    return false
+  }
+  const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
+  confirmButton.dispatchEvent(createClickEvent())
+  const closed = await waitForCondition<true>(
+    () => {
+      if (sheetAtClick) {
+        return !sheetAtClick.isConnected ? true : undefined
       }
-    })
-    window.requestAnimationFrame(() => {
-      if (!menuClicked) {
-        resolve(false)
-        return
-      }
-      const confirmButton = findBlockConfirmButton()
-      if (!confirmButton) {
-        resolve(false)
-        return
-      }
-      // 成功の判定はボタンの有無ではなくシート自体の閉鎖で見る。
-      // 送信中のdisabled化やボタンの差し替えではシートが残るため成功にしない。
-      // 参照はクリック前に取得する（クリックでボタンが置き換えられると親を失うため）
-      const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
-      confirmButton.dispatchEvent(createClickEvent())
-      void waitForCondition<true>(
-        () => {
-          if (sheetAtClick) {
-            return !sheetAtClick.isConnected ? true : undefined
-          }
-          return !confirmButton.isConnected && findBlockConfirmButton() === null
-            ? true
-            : undefined
-        },
-        {
-          timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
-          pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
-          observeTarget: document,
-          observeOptions: { childList: true, subtree: true },
-        },
-      ).then(
-        (closed) => resolve(closed === true),
-        () => resolve(false),
-      )
-    })
-  })
+      return !confirmButton.isConnected && findBlockConfirmButton() === null
+        ? true
+        : undefined
+    },
+    {
+      timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
+      pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
+      observeTarget: document,
+      observeOptions: { childList: true, subtree: true },
+    },
+  ).catch(() => undefined)
+  return closed === true
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done'
