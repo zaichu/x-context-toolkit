@@ -390,6 +390,35 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
+  it('メニュー押下後に確認ボタンが出ない場合は再操作可能に戻し通知する', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+
+    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    caretButton.addEventListener('click', () => {
+      const menuItem = document.createElement('div')
+      menuItem.setAttribute('role', 'menuitem')
+      menuItem.textContent = 'Block @testuser'
+      document.body.appendChild(menuItem)
+    })
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(
+      () => expect(button.disabled).toBe(false),
+      { timeout: 5000 },
+    )
+
+    expect(button.textContent).toBe('🚫')
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'notifyFailure' })
+    )
+  })
+
   it('別ユーザー向けのメニュー項目は操作しない', async () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('chrome', { runtime: { sendMessage } })

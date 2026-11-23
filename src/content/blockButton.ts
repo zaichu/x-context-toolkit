@@ -63,12 +63,14 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   cancelable: true,
 })
 
+// メニュー押下から確認ボタンが出るまで待つ上限
+const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
+const CONFIRM_APPEAR_POLL_MS = 50
 // 確認クリック後にシートが閉じたことを確かめる上限
 const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
 const CONFIRM_CLOSE_POLL_MS = 50
-const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
-const CONFIRM_APPEAR_POLL_MS = 50
 
+// メニューと確認シートを画面に出さないよう描画前に操作する
 const waitNextFrame = (): Promise<void> =>
   new Promise((resolve) => {
     window.requestAnimationFrame(() => resolve())
@@ -101,6 +103,9 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   if (!confirmButton) {
     return false
   }
+  // 成功の判定はボタンの有無ではなくシート自体の閉鎖で見る。
+  // 送信中のdisabled化やボタンの差し替えではシートが残るため成功にしない。
+  // 参照はクリック前に取得する（クリックでボタンが置き換えられると親を失うため）
   const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
   confirmButton.dispatchEvent(createClickEvent())
   const closed = await waitForCondition<true>(
