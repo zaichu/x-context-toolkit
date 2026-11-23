@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import muteTabsSource from './muteTabs.ts?raw'
 import muteFormSource from './muteForm.ts?raw'
+import sharedSource from './xMuteKeywords.ts?raw'
 
 describe('mute background/content boundary', () => {
   it('background module does not touch the DOM', () => {
@@ -15,5 +16,12 @@ describe('mute background/content boundary', () => {
     expect(muteFormSource).not.toMatch(/\bchrome\b/)
     expect(muteFormSource).not.toContain('backgroundTab')
     expect(muteFormSource).not.toContain('./muteTabs')
+  })
+
+  it('shared module stays dependency-free', () => {
+    expect(sharedSource).not.toMatch(/^import /m)
+    expect(sharedSource).not.toMatch(/\bdocument\b/)
+    expect(sharedSource).not.toMatch(/\bwindow\b/)
+    expect(sharedSource).not.toMatch(/\bchrome\b/)
   })
 })
