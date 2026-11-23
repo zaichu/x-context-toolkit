@@ -1,5 +1,5 @@
 // バックグラウンドサービスワーカー
-import { addMuteKeywordToX } from '../utils/xMuteKeywords'
+import { addMuteKeywordToX } from '../utils/muteTabs'
 import { createMuteQueue, truncateForNotification } from './muteQueue'
 
 // ミュートキーワード追加の唯一の所有者。Popup・右クリックはどちらもこのキューへenqueueするだけで、

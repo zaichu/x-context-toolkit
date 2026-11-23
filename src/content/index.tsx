@@ -4,7 +4,7 @@ import {
   isMuteKeywordsListPage,
   fillMuteKeywordForm,
   prepareAndFillMuteKeywordForm,
-} from '../utils/xMuteKeywords'
+} from '../utils/muteForm'
 import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
 import { observeTweetArticles } from './blockButton'
 
