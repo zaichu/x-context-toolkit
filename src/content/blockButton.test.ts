@@ -357,6 +357,39 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
+  it('確認シートが描画される前に確定ボタンを押す', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+    let confirmedBeforePaint = false
+    let painted = false
+    const animationCallbacks: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      animationCallbacks.push(callback)
+      return animationCallbacks.length
+    })
+
+    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    caretButton.addEventListener('click', () => {
+      const { menuItem, confirmButton } = appendGlobalMenuAndConfirm('testuser')
+      menuItem.addEventListener('click', () => {
+        confirmButton.addEventListener('click', () => {
+          confirmedBeforePaint = !painted
+        }, { once: true })
+      }, { once: true })
+    })
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    animationCallbacks.forEach((callback) => callback(0))
+    painted = true
+
+    await vi.waitFor(() => expect(button.textContent).toBe('✅'))
+    expect(confirmedBeforePaint).toBe(true)
+  })
+
   it('確認ボタンがメニュー押下より遅れて出現しても待って押す', async () => {
     const sendMessage = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal('chrome', { runtime: { sendMessage } })
