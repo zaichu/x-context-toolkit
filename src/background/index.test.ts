@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const addMuteKeywordToXMock = vi.fn()
 
-vi.mock('../utils/xMuteKeywords', () => ({
+vi.mock('../utils/muteTabs', () => ({
   addMuteKeywordToX: (keyword: string) => addMuteKeywordToXMock(keyword),
 }))
 
