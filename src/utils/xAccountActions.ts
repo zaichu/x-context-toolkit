@@ -142,6 +142,7 @@ export const findBlockConfirmButton = (): HTMLButtonElement | null => {
     null
   ).singleNodeValue
   if (xConfirmButton instanceof HTMLButtonElement && !xConfirmButton.disabled) {
+    console.warn('findBlockConfirmButton: absolute XPath fallback matched')
     return xConfirmButton
   }
 

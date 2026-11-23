@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RESERVED_PROFILE_PATHS,
   extractUsernameFromProfileUrl,
@@ -240,5 +240,44 @@ describe('findBlockConfirmButton', () => {
       </div>
     `
     expect(findBlockConfirmButton()?.id).toBe('xpath-confirm')
+  })
+
+  it('XPathの最後の手段に届いたときだけ警告を出す', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      document.body.innerHTML = `
+        <div id="layers">
+          <div></div>
+          <div><div><div><div><div><div>
+            <div></div>
+            <div>
+              <div></div>
+              <div>
+                <div></div>
+                <div><button id="xpath-confirm"></button><button>cancel</button></div>
+              </div>
+            </div>
+          </div></div></div></div></div></div>
+        </div>
+        <div role="alertdialog">
+          <button>Cancel</button>
+        </div>
+      `
+      expect(findBlockConfirmButton()?.id).toBe('xpath-confirm')
+      expect(warn).toHaveBeenCalledOnce()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('testidで見つけたときは警告を出さない', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
+      expect(findBlockConfirmButton()).not.toBeNull()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
