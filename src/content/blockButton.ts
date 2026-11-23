@@ -63,6 +63,9 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   cancelable: true,
 })
 
+// メニュー押下から確認ボタンが出るまで待つ上限
+const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
+const CONFIRM_APPEAR_POLL_MS = 50
 // 確認クリック後にシートが閉じたことを確かめる上限
 const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
 const CONFIRM_CLOSE_POLL_MS = 50
@@ -75,52 +78,76 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   }
   caretButton.dispatchEvent(createClickEvent())
 
-  return new Promise((resolve) => {
-    let menuClicked = false
-    // 2つの操作を同じ描画前に実行し、メニューと確認シートを画面に出さない
+  // メニューと確認シートを画面に出さないよう1フレーム内で押す。
+  // 同期で出ない確認ボタンだけ出現待ちに回し、従来成功していた経路は遅くしない。
+  const fast = await new Promise<
+    | { status: 'menu-missing' }
+    | { status: 'menu-pressed' }
+    | { status: 'pressed'; confirmButton: HTMLButtonElement; sheetAtClick: Element | null }
+  >((resolve) => {
     window.requestAnimationFrame(() => {
       const menuItem = findBlockMenuItem(username)
-      if (menuItem) {
-        menuItem.dispatchEvent(createClickEvent())
-        menuClicked = true
-      }
-    })
-    window.requestAnimationFrame(() => {
-      if (!menuClicked) {
-        resolve(false)
+      if (!menuItem) {
+        resolve({ status: 'menu-missing' })
         return
       }
+      menuItem.dispatchEvent(createClickEvent())
       const confirmButton = findBlockConfirmButton()
       if (!confirmButton) {
-        resolve(false)
+        resolve({ status: 'menu-pressed' })
         return
       }
-      // 成功の判定はボタンの有無ではなくシート自体の閉鎖で見る。
-      // 送信中のdisabled化やボタンの差し替えではシートが残るため成功にしない。
-      // 参照はクリック前に取得する（クリックでボタンが置き換えられると親を失うため）
       const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
       confirmButton.dispatchEvent(createClickEvent())
-      void waitForCondition<true>(
-        () => {
-          if (sheetAtClick) {
-            return !sheetAtClick.isConnected ? true : undefined
-          }
-          return !confirmButton.isConnected && findBlockConfirmButton() === null
-            ? true
-            : undefined
-        },
-        {
-          timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
-          pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
-          observeTarget: document,
-          observeOptions: { childList: true, subtree: true },
-        },
-      ).then(
-        (closed) => resolve(closed === true),
-        () => resolve(false),
-      )
+      resolve({ status: 'pressed', confirmButton, sheetAtClick })
     })
   })
+  if (fast.status === 'menu-missing') {
+    return false
+  }
+
+  let confirmButton: HTMLButtonElement
+  let sheetAtClick: Element | null
+  if (fast.status === 'pressed') {
+    confirmButton = fast.confirmButton
+    sheetAtClick = fast.sheetAtClick
+  } else {
+    const lateConfirmButton = await waitForCondition(
+      () => findBlockConfirmButton() ?? undefined,
+      {
+        timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
+        pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
+        observeTarget: document,
+        observeOptions: { childList: true, subtree: true },
+      },
+    )
+    if (!lateConfirmButton) {
+      return false
+    }
+    confirmButton = lateConfirmButton
+    sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
+    confirmButton.dispatchEvent(createClickEvent())
+  }
+  // 成功の判定はボタンの有無ではなくシート自体の閉鎖で見る。
+  // 送信中のdisabled化やボタンの差し替えではシートが残るため成功にしない。
+  // 参照はクリック前に取得する（クリックでボタンが置き換えられると親を失うため）
+  const closed = await waitForCondition<true>(
+    () => {
+      if (sheetAtClick) {
+        return !sheetAtClick.isConnected ? true : undefined
+      }
+      return !confirmButton.isConnected && findBlockConfirmButton() === null
+        ? true
+        : undefined
+    },
+    {
+      timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
+      pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
+      observeTarget: document,
+      observeOptions: { childList: true, subtree: true },
+    },
+  ).catch(() => undefined)
+  return closed === true
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done'
