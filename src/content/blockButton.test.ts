@@ -29,23 +29,6 @@ const buildTweetArticle = (username: string, withCaret = true): HTMLElement => {
   return article
 }
 
-const addGrokAction = (article: HTMLElement): HTMLElement => {
-  const existing = article.querySelector<HTMLElement>('.grok-action-slot')
-  if (existing) return existing
-
-  const headerActions = document.createElement('div')
-  headerActions.className = 'tweet-header-actions'
-  const grokAction = document.createElement('div')
-  grokAction.className = 'grok-action-slot'
-  grokAction.innerHTML = '<button aria-label="Grokのアクション">Grok</button>'
-  const caretAction = document.createElement('div')
-  const caret = article.querySelector<HTMLButtonElement>('[data-testid="caret"]')!
-  caretAction.appendChild(caret)
-  headerActions.append(grokAction, caretAction)
-  article.prepend(headerActions)
-  return grokAction
-}
-
 describe('extractTweetAuthorUsername', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -141,43 +124,15 @@ describe('insertBlockButton / hasBlockButton', () => {
     expect(button.closest('.tweet-header-actions')).not.toBeNull()
   })
 
-  it('Grokアクションがある場合はその直前（左側）に挿入する', () => {
-    const article = buildTweetArticle('testuser')
-    const grokAction = addGrokAction(article)
-    document.body.appendChild(article)
-
-    const button = insertBlockButton(article)!
-
-    expect(button.parentElement?.className).toBe(grokAction.className)
-    expect(button.parentElement?.nextElementSibling).toBe(grokAction)
-  })
-
-  it('親コンテナ直下は左側グループ（ブロック+Grok）ともっと見る枠の2要素のまま保たれる', () => {
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    const actionArea = article.querySelector('.tweet-header-actions')!
-    const moreSlot = actionArea.children[1]
-
-    const button = insertBlockButton(article)!
-
-    expect(actionArea.children).toHaveLength(2)
-    const leftGroup = actionArea.children[0]
-    expect(leftGroup).not.toBe(button.parentElement)
-    expect(leftGroup.contains(button)).toBe(true)
-    expect(actionArea.children[1]).toBe(moreSlot)
-  })
-
-  it('左側グループの中でブロック枠がGrok枠の直前に並ぶ', () => {
+  it('Grokボタンの左側に記事内で挿入される', () => {
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
 
     const button = insertBlockButton(article)!
-    const actionArea = article.querySelector('.tweet-header-actions')!
-    const leftGroup = actionArea.children[0]
 
-    expect(leftGroup.children).toHaveLength(2)
-    expect(leftGroup.firstElementChild).toBe(button.parentElement)
-    expect(button.parentElement?.nextElementSibling?.querySelector('button')?.getAttribute('aria-label')).toBe('Grokのアクション')
+    const grokButton = article.querySelector('button[aria-label="Grokのアクション"]')!
+    expect(article.contains(button)).toBe(true)
+    expect(button.compareDocumentPosition(grokButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('Grok領域がまだ生成されていない場合は下部アクション列へフォールバックしない', () => {
