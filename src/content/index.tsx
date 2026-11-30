@@ -10,6 +10,31 @@ import { observeTweetArticles } from './blockButton'
 
 console.log('X Context Toolkit コンテンツスクリプトが読み込まれました')
 
+let tweetObserver: MutationObserver | null = null
+let lastUrl = typeof location !== 'undefined' ? location.href : ''
+let urlObserverInstalled = false
+
+export const startTweetObserver = (): void => {
+  if (typeof document === 'undefined' || !document.body) {
+    return
+  }
+  tweetObserver?.disconnect()
+  tweetObserver = observeTweetArticles(document.body)
+}
+
+export const stopTweetObserver = (): void => {
+  tweetObserver?.disconnect()
+  tweetObserver = null
+}
+
+export const handleUrlChange = (): void => {
+  if (isMuteKeywordPage()) {
+    stopTweetObserver()
+    return
+  }
+  startTweetObserver()
+}
+
 // ページの初期化
 const initialize = () => {
   if (isMuteKeywordPage()) {
@@ -18,7 +43,36 @@ const initialize = () => {
   }
 
   // タイムライン等のポストへ🚫ブロックボタンを常設する
-  observeTweetArticles(document.body)
+  startTweetObserver()
+}
+
+export const observeUrlChange = (): void => {
+  if (urlObserverInstalled) {
+    return
+  }
+  urlObserverInstalled = true
+  lastUrl = location.href
+  const checkAndReattach = (): void => {
+    if (location.href === lastUrl) {
+      return
+    }
+    lastUrl = location.href
+    handleUrlChange()
+  }
+  const originalPushState = history.pushState.bind(history)
+  const originalReplaceState = history.replaceState.bind(history)
+  history.pushState = (...args: Parameters<typeof history.pushState>) => {
+    const result = originalPushState(...args)
+    checkAndReattach()
+    return result
+  }
+  history.replaceState = (...args: Parameters<typeof history.replaceState>) => {
+    const result = originalReplaceState(...args)
+    checkAndReattach()
+    return result
+  }
+  window.addEventListener('popstate', checkAndReattach)
+  new MutationObserver(checkAndReattach).observe(document, { childList: true, subtree: true })
 }
 
 // キーワード入力要求のactionごとの違いは「対象ページ」と「フォームへの到達方法」だけ
@@ -83,7 +137,11 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
 // ページ読み込み完了時の初期化
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', initialize)
+  document.addEventListener('DOMContentLoaded', () => {
+    initialize()
+    observeUrlChange()
+  })
 } else {
   initialize()
+  observeUrlChange()
 }
