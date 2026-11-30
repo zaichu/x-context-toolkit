@@ -117,6 +117,20 @@ describe('findBlockMenuItem', () => {
     `
     expect(findBlockMenuItem('testuser')).toBeNull()
   })
+
+  it('data-testid付きでも別ユーザーの項目は選ばない', () => {
+    document.body.innerHTML =
+      '<div role="menuitem" data-testid="block">Block @otheruser</div>'
+    expect(findBlockMenuItem('testuser')).toBeNull()
+  })
+
+  it('data-testid付きが別ユーザーでも文言経路の正規項目に進む', () => {
+    document.body.innerHTML = `
+      <div role="menuitem" data-testid="block">Block @otheruser</div>
+      <div role="menuitem">Block @testuser</div>
+    `
+    expect(findBlockMenuItem('testuser')?.textContent).toBe('Block @testuser')
+  })
 })
 
 describe('findBlockConfirmButton', () => {
