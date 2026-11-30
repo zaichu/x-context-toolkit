@@ -150,7 +150,7 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   return closed === true
 }
 
-type BlockButtonState = 'idle' | 'processing' | 'done'
+type BlockButtonState = 'idle' | 'processing' | 'done' | 'failed'
 
 // Xの既存アクション列を崩さない控えめなベーススタイル
 const applyBaseButtonStyle = (button: HTMLButtonElement): void => {
@@ -168,12 +168,17 @@ const applyBaseButtonStyle = (button: HTMLButtonElement): void => {
   button.style.cursor = 'pointer'
 }
 
-// ブロックボタンの見た目を状態ごとに更新する（disabled/processing/doneを視覚的に区別する）
-const setButtonState = (button: HTMLButtonElement, state: BlockButtonState): void => {
-  button.disabled = state !== 'idle'
-  button.textContent = state === 'done' ? '✅' : '🚫'
-  button.style.opacity = state === 'idle' ? '1' : '0.6'
-  button.style.cursor = state === 'idle' ? 'pointer' : 'default'
+// ブロックボタンの見た目を状態ごとに更新する（disabled/processing/done/failedを視覚的に区別する）
+const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, failureReason?: string): void => {
+  button.disabled = state === 'processing' || state === 'done'
+  button.textContent = state === 'done' ? '✅' : state === 'failed' ? '⚠️' : '🚫'
+  button.style.opacity = state === 'processing' || state === 'done' ? '0.6' : '1'
+  button.style.cursor = state === 'processing' || state === 'done' ? 'default' : 'pointer'
+  if (state === 'failed' && failureReason) {
+    button.title = failureReason
+  } else {
+    button.title = 'このユーザーをブロック'
+  }
 }
 
 // 失敗を拡張機能の通知として表示する
@@ -196,12 +201,16 @@ const handleBlockButtonClick = async (
 
   const username = extractTweetAuthorUsername(article)
   if (!username) {
-    notifyFailure('投稿者を特定できませんでした')
+    const reason = '投稿者を特定できませんでした'
+    setButtonState(button, 'failed', reason)
+    notifyFailure(reason)
     return
   }
 
   if (getCurrentUsername()?.toLowerCase() === username.toLowerCase()) {
-    notifyFailure('自分自身はブロックできません')
+    const reason = '自分自身はブロックできません'
+    setButtonState(button, 'failed', reason)
+    notifyFailure(reason)
     return
   }
 
@@ -212,13 +221,15 @@ const handleBlockButtonClick = async (
     if (success) {
       setButtonState(button, 'done')
     } else {
-      setButtonState(button, 'idle')
-      notifyFailure(`@${username} のブロックに失敗しました`)
+      const reason = `@${username} のブロックに失敗しました`
+      setButtonState(button, 'failed', reason)
+      notifyFailure(reason)
     }
   } catch (error) {
     console.error('ブロックボタン処理エラー:', error)
-    setButtonState(button, 'idle')
-    notifyFailure(`@${username} のブロックに失敗しました`)
+    const reason = `@${username} のブロックに失敗しました`
+    setButtonState(button, 'failed', reason)
+    notifyFailure(reason)
   }
 }
 

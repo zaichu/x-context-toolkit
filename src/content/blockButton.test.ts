@@ -401,7 +401,8 @@ describe('ブロックボタンのクリック挙動', () => {
       { timeout: 5000 },
     )
 
-    expect(button.textContent).toBe('🚫')
+    expect(button.textContent).toBe('⚠️')
+    expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
     )
@@ -505,7 +506,8 @@ describe('ブロックボタンのクリック挙動', () => {
       { timeout: 5000 },
     )
 
-    expect(button.textContent).toBe('🚫')
+    expect(button.textContent).toBe('⚠️')
+    expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
     )
@@ -546,7 +548,8 @@ describe('ブロックボタンのクリック挙動', () => {
       { timeout: 5000 },
     )
 
-    expect(button.textContent).toBe('🚫')
+    expect(button.textContent).toBe('⚠️')
+    expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
     )
@@ -594,7 +597,8 @@ describe('ブロックボタンのクリック挙動', () => {
       { timeout: 5000 },
     )
 
-    expect(button.textContent).toBe('🚫')
+    expect(button.textContent).toBe('⚠️')
+    expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
     )
@@ -670,5 +674,84 @@ describe('ブロックボタンのクリック挙動', () => {
 
     expect(caretClickSpy).toHaveBeenCalledOnce()
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('ブロック失敗のその場表示', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('失敗時はその場で分かる表示になり再試行できる', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(button.disabled).toBe(false))
+
+    expect(button.textContent).toBe('⚠️')
+    expect(button.title).toContain('@testuser')
+    expect(button.disabled).toBe(false)
+  })
+
+  it('失敗後に再試行して成功できる', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await vi.waitFor(() => expect(button.textContent).toBe('⚠️'))
+
+    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    caretButton.addEventListener('click', () => {
+      const menuItem = document.createElement('div')
+      menuItem.setAttribute('role', 'menuitem')
+      menuItem.textContent = 'Block @testuser'
+      document.body.appendChild(menuItem)
+
+      const confirmButton = document.createElement('button')
+      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
+      confirmButton.textContent = 'Block'
+      document.body.appendChild(confirmButton)
+
+      confirmButton.addEventListener('click', () => confirmButton.remove())
+    })
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() => {
+      expect(button.textContent).toBe('✅')
+    })
+    expect(button.disabled).toBe(true)
+  })
+
+  it('投稿者を特定できない場合もその場で理由が分かる', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    article.querySelector('[data-testid="Tweet-User-Avatar"]')?.remove()
+    article.querySelector('[data-testid="User-Name"]')?.remove()
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() => expect(button.textContent).toBe('⚠️'))
+    expect(button.title).toContain('特定できません')
+    expect(button.disabled).toBe(false)
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'notifyFailure' })
+    )
   })
 })

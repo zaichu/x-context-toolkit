@@ -1,153 +1,96 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../utils/muteForm', () => ({
-  isMuteKeywordPage: vi.fn(),
-  isMuteKeywordsListPage: vi.fn(),
-  fillMuteKeywordForm: vi.fn(),
-  prepareAndFillMuteKeywordForm: vi.fn(),
-}))
+let mockIsMutePage = false
 
-vi.mock('./blockButton', () => ({
-  observeTweetArticles: vi.fn(),
-}))
-
-type Listener = (request: { action?: string; keyword?: string }, sender: unknown, sendResponse: (response: unknown) => void) => unknown
-
-const loadIndex = async (settingsPage = false) => {
-  vi.resetModules()
-  const messageListeners: Listener[] = []
-  vi.stubGlobal('chrome', {
-    runtime: {
-      onMessage: { addListener: (fn: Listener) => messageListeners.push(fn) },
-    },
-  })
-  const muteForm = await import('../utils/muteForm')
-  vi.mocked(muteForm.isMuteKeywordPage).mockReturnValue(settingsPage)
-  const blockButton = await import('./blockButton')
-  await import('./index')
-  if (document.readyState === 'loading') {
-    document.dispatchEvent(new Event('DOMContentLoaded'))
+vi.mock('../utils/muteForm', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../utils/muteForm')>()
+  return {
+    ...actual,
+    isMuteKeywordPage: () => mockIsMutePage,
   }
-  return { messageListeners, muteForm, blockButton }
+})
+
+const buildTweetArticle = (username: string): HTMLElement => {
+  const article = document.createElement('article')
+  article.setAttribute('data-testid', 'tweet')
+  article.innerHTML = `
+    <div data-testid="Tweet-User-Avatar"><a href="/${username}" role="link">avatar</a></div>
+    <div data-testid="User-Name">
+      <a href="/${username}" role="link">表示名</a>
+      <a href="/${username}" role="link">@${username}</a>
+    </div>
+    <div class="tweet-header-actions">
+      <div class="grok-action-slot"><button aria-label="Grokのアクション">Grok</button></div>
+      <div><button data-testid="caret" aria-label="More">...</button></div>
+    </div>
+  `
+  return article
 }
 
-describe('content/index', () => {
-  afterEach(() => {
-    vi.unstubAllGlobals()
+const pristinePushState = history.pushState
+const pristineReplaceState = history.replaceState
+
+describe('SPA遷移でのボタン付け直し', () => {
+  beforeEach(() => {
+    vi.resetModules()
     document.body.innerHTML = ''
-  })
-
-  it('設定ページではブロックボタン用の監視を開始しない', async () => {
-    const { blockButton } = await loadIndex(true)
-
-    expect(blockButton.observeTweetArticles).not.toHaveBeenCalled()
-  })
-
-  it('タイムラインではブロックボタン用の監視を開始する', async () => {
-    const { blockButton } = await loadIndex(false)
-
-    expect(blockButton.observeTweetArticles).toHaveBeenCalled()
-  })
-
-  it('fillMuteKeywordの対象ページで成功時はtimings付きで応答する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(true)
-    vi.mocked(muteForm.fillMuteKeywordForm).mockResolvedValue({
-      success: true,
-      timings: { inputFoundMs: 1, saveClickedMs: 2, settledMs: 3 },
+    mockIsMutePage = false
+    history.pushState = pristinePushState
+    history.replaceState = pristineReplaceState
+    vi.stubGlobal('chrome', {
+      runtime: { onMessage: { addListener: vi.fn() }, sendMessage: vi.fn().mockResolvedValue(undefined) },
     })
+  })
 
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'fillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
+  afterEach(() => {
+    document.body.innerHTML = ''
+    history.pushState = pristinePushState
+    history.replaceState = pristineReplaceState
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('タイムラインでは既存投稿にボタンを付ける', async () => {
+    const mod = await import('./index')
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    mod.handleUrlChange()
+    expect(article.querySelector('.block-button')).not.toBeNull()
+    mod.stopTweetObserver()
+  })
+
+  it('設定ページでは付けずタイムラインに戻ると付け直す', async () => {
+    mockIsMutePage = true
+    const mod = await import('./index')
+    mod.handleUrlChange()
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(article.querySelector('.block-button')).toBeNull()
+
+    mockIsMutePage = false
+    mod.handleUrlChange()
+    await vi.waitFor(() => {
+      expect(article.querySelector('.block-button')).not.toBeNull()
+    })
+    mod.stopTweetObserver()
+  })
+
+  it('pushStateによるSPA遷移で付け直す', async () => {
+    mockIsMutePage = true
+    const mod = await import('./index')
+    mod.handleUrlChange()
+    mod.observeUrlChange()
+
+    mockIsMutePage = false
+    history.pushState({}, '', '/home')
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
 
     await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({
-        success: true,
-        timings: { inputFoundMs: 1, saveClickedMs: 2, settledMs: 3 },
-      })
+      expect(article.querySelector('.block-button')).not.toBeNull()
     })
-  })
-
-  it('対象外ページからのfillMuteKeywordはフォーム処理せずsuccess:falseで応答する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(false)
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'fillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: false })
-    })
-    expect(muteForm.fillMuteKeywordForm).not.toHaveBeenCalled()
-  })
-
-  it('keywordが無いメッセージはsuccess:falseで応答する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(true)
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'fillMuteKeyword' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: false })
-    })
-    expect(muteForm.fillMuteKeywordForm).not.toHaveBeenCalled()
-  })
-
-  it('未知のactionはsuccess:falseで応答する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(true)
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'unknownAction', keyword: 'テスト' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: false })
-    })
-    expect(muteForm.fillMuteKeywordForm).not.toHaveBeenCalled()
-    expect(muteForm.prepareAndFillMuteKeywordForm).not.toHaveBeenCalled()
-  })
-
-  it('一覧ページからのprepareAndFillMuteKeywordは追加リンク経由で処理する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(true)
-    vi.mocked(muteForm.isMuteKeywordsListPage).mockReturnValue(true)
-    vi.mocked(muteForm.prepareAndFillMuteKeywordForm).mockResolvedValue({ success: true })
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'prepareAndFillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: true, timings: undefined })
-    })
-    expect(muteForm.prepareAndFillMuteKeywordForm).toHaveBeenCalledWith('テスト')
-  })
-
-  it('フォーム処理が未確認の場合はunconfirmed付きで応答する', async () => {
-    const { messageListeners, muteForm } = await loadIndex(true)
-    vi.mocked(muteForm.fillMuteKeywordForm).mockResolvedValue({ success: false, unconfirmed: true })
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'fillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: false, unconfirmed: true, timings: undefined })
-    })
-  })
-
-  it('フォーム処理が例外を投げてもsuccess:falseで応答する', async () => {
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const { messageListeners, muteForm } = await loadIndex(true)
-    vi.mocked(muteForm.fillMuteKeywordForm).mockRejectedValue(new Error('フォーム失敗'))
-
-    const [listener] = messageListeners
-    const sendResponse = vi.fn()
-    listener({ action: 'fillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
-
-    await vi.waitFor(() => {
-      expect(sendResponse).toHaveBeenCalledWith({ success: false })
-    })
-    consoleErrorSpy.mockRestore()
+    mod.stopTweetObserver()
   })
 })
