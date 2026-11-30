@@ -79,9 +79,12 @@ export const findBlockMenuItem = (username: string): HTMLElement | null => {
   const targetMention = `@${username}`.toLowerCase()
   const testIdItem = document.querySelector<HTMLElement>('[data-testid="block"]')
   if (testIdItem) {
-    const label = (testIdItem.textContent ?? '').toLowerCase().replaceAll(targetMention, '')
-    if (!isUndoActionLabel(label)) {
-      return testIdItem
+    const normalized = (testIdItem.textContent ?? '').toLowerCase()
+    if (!normalized.includes('@') || normalized.includes(targetMention)) {
+      const label = normalized.replaceAll(targetMention, '')
+      if (!isUndoActionLabel(label)) {
+        return testIdItem
+      }
     }
   }
 

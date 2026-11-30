@@ -125,6 +125,39 @@ describe('addMuteKeywordToX', () => {
     consoleErrorSpy.mockRestore()
   })
 
+  it('X側が重く応答が遅れても（コンテンツ側の最大処理時間内なら）諦めず成功する', async () => {
+    const sendMessage = vi.fn().mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve({ success: true }), 26_000)),
+    )
+    const { create, remove } = stubChrome({ sendMessage })
+
+    vi.useFakeTimers()
+    const resultPromise = addMuteKeywordToX('テスト')
+    await vi.runAllTimersAsync()
+    const result = await resultPromise
+
+    expect(result).toBe(true)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(remove).toHaveBeenCalledWith(TAB_ID)
+  })
+
+  it('新規タブ方式で応答がタイムアウトしても再送せず、送信は1回だけにする（二重登録しない）', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sendMessage = vi.fn().mockReturnValue(new Promise(() => {}))
+    const { create } = stubChrome({ sendMessage })
+
+    vi.useFakeTimers()
+    const resultPromise = addMuteKeywordToX('テスト')
+    await vi.runAllTimersAsync()
+    const result = await resultPromise
+
+    expect(result).toBe(false)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+
+    consoleErrorSpy.mockRestore()
+  })
+
   it('同時に複数回呼ばれても互いに競合せず、それぞれ正しいタブに送信・クローズする', async () => {
     let nextTabId = 300
     const create = vi.fn().mockImplementation(async () => ({ id: nextTabId++ }))

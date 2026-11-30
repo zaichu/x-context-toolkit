@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "store:assets": "python3 scripts/generate-store-assets.py",
     "release": "npm run build && python3 scripts/build-release.py"
