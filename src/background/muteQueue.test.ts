@@ -186,4 +186,45 @@ describe('createMuteQueue', () => {
 
     expect(addMuteKeywordToX).toHaveBeenCalledWith('放置されるキーワード')
   })
+
+  it('addMuteKeywordToXがrejectしても失敗を通知する', async () => {
+    const addMuteKeywordToX = vi.fn().mockRejectedValue(new Error('保存に失敗'))
+    const notifyFailure = vi.fn().mockResolvedValue(undefined)
+    const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
+
+    queue.enqueue('失敗キーワード')
+    await vi.waitFor(() => {
+      expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード')
+    })
+  })
+
+  it('addMuteKeywordToXが同期throwしても失敗を通知する', async () => {
+    const addMuteKeywordToX = vi.fn().mockImplementation(() => {
+      throw new Error('同期失敗')
+    })
+    const notifyFailure = vi.fn().mockResolvedValue(undefined)
+    const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
+
+    queue.enqueue('同期失敗キーワード')
+    await vi.waitFor(() => {
+      expect(notifyFailure).toHaveBeenCalledWith('同期失敗キーワード')
+    })
+  })
+
+  it('通知自体が失敗してもキューを止めず次のキーワードを処理する', async () => {
+    const addMuteKeywordToX = vi.fn().mockImplementation(async (keyword: string) => {
+      if (keyword === 'A失敗') throw new Error('保存に失敗')
+      return true
+    })
+    const notifyFailure = vi.fn().mockRejectedValue(new Error('通知に失敗'))
+    const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
+
+    queue.enqueue('A失敗')
+    queue.enqueue('B成功')
+
+    await vi.waitFor(() => {
+      expect(addMuteKeywordToX).toHaveBeenCalledWith('B成功')
+    })
+    expect(notifyFailure).toHaveBeenCalledWith('A失敗')
+  })
 })

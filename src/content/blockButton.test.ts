@@ -645,4 +645,30 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(preventDefaultSpy).toHaveBeenCalled()
     expect(parentClickSpy).not.toHaveBeenCalled()
   })
+
+  it('処理中の二重クリックは無視しcaretメニューを多重に開かない', async () => {
+    const sendMessage = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+
+    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    const caretClickSpy = vi.fn()
+    caretButton.addEventListener('click', () => {
+      caretClickSpy()
+      appendGlobalMenuAndConfirm('testuser')
+    })
+
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    await vi.waitFor(() => {
+      expect(button.textContent).toBe('✅')
+    })
+
+    expect(caretClickSpy).toHaveBeenCalledOnce()
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
 })
