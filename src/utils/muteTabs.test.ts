@@ -340,4 +340,64 @@ describe('addMuteKeywordToX', () => {
 
     consoleInfoSpy.mockRestore()
   })
+
+  it('空文字はタブを作らずfalseで解決する', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const sendMessage = vi.fn().mockResolvedValue({ success: true })
+    const { create, remove } = stubChrome({ sendMessage })
+
+    const result = await addMuteKeywordToX('   ')
+
+    expect(result).toBe(false)
+    expect(create).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(sendMessage).not.toHaveBeenCalled()
+
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('一時タブの作成に失敗（id未定義）した場合はfalseで解決し閉じない', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const create = vi.fn().mockResolvedValue({})
+    const sendMessage = vi.fn().mockResolvedValue({ success: true })
+    const remove = vi.fn().mockResolvedValue(undefined)
+    const query = vi.fn().mockResolvedValue([])
+    vi.stubGlobal('chrome', { tabs: { create, sendMessage, remove, query } })
+
+    const result = await addMuteKeywordToX('テスト')
+
+    expect(result).toBe(false)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('一時タブの作成自体が失敗した場合はfalseで解決する', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const create = vi.fn().mockRejectedValue(new Error('タブを作成できません'))
+    const sendMessage = vi.fn().mockResolvedValue({ success: true })
+    const remove = vi.fn().mockResolvedValue(undefined)
+    const query = vi.fn().mockResolvedValue([])
+    vi.stubGlobal('chrome', { tabs: { create, sendMessage, remove, query } })
+
+    const result = await addMuteKeywordToX('テスト')
+
+    expect(result).toBe(false)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('既存タブ検索が失敗した場合は新規タブ方式へフォールバックする', async () => {
+    const query = vi.fn().mockRejectedValue(new Error('queryに失敗'))
+    const sendMessage = vi.fn().mockResolvedValue({ success: true })
+    const { create } = stubChrome({ sendMessage, query })
+
+    const result = await addMuteKeywordToX('テスト')
+
+    expect(result).toBe(true)
+    expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
+  })
 })

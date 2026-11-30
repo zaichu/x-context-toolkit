@@ -14,11 +14,12 @@ type Listener = (request: unknown, sender: unknown, sendResponse: (response: unk
 const setupChrome = () => {
   const contextMenuListeners: Array<(info: { menuItemId: string; selectionText?: string }) => unknown> = []
   const messageListeners: Listener[] = []
+  const installedListeners: Array<() => unknown> = []
   const notificationsCreate = vi.fn().mockResolvedValue(undefined)
 
   vi.stubGlobal('chrome', {
     runtime: {
-      onInstalled: { addListener: vi.fn() },
+      onInstalled: { addListener: (fn: () => unknown) => installedListeners.push(fn) },
       onMessage: { addListener: (fn: Listener) => messageListeners.push(fn) },
     },
     contextMenus: {
@@ -31,7 +32,7 @@ const setupChrome = () => {
     },
   })
 
-  return { contextMenuListeners, messageListeners, notificationsCreate }
+  return { contextMenuListeners, messageListeners, installedListeners, notificationsCreate }
 }
 
 describe('background/index', () => {
@@ -164,5 +165,80 @@ describe('background/index', () => {
     expect(notificationsCreate).toHaveBeenCalledTimes(1)
     const call = notificationsCreate.mock.calls[0][0] as { message: string }
     expect(call.message).toContain('の追加に失敗しました')
+  })
+
+  it('インストール時に右クリックメニューを作り直す', async () => {
+    const { installedListeners } = setupChrome()
+    await import('./index')
+
+    const [onInstalled] = installedListeners
+    await onInstalled()
+
+    const { contextMenus } = chrome as unknown as {
+      contextMenus: { removeAll: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> }
+    }
+    expect(contextMenus.removeAll).toHaveBeenCalled()
+    expect(contextMenus.create).toHaveBeenCalledWith({
+      id: 'add-mute-keyword',
+      title: 'X ﾐｭｰﾄｷｰﾜｰﾄﾞに追加: "%s"',
+      contexts: ['selection'],
+      documentUrlPatterns: ['https://twitter.com/*', 'https://x.com/*'],
+    })
+  })
+
+  it('notifyFailureメッセージで通知を出しsuccess:trueを返す', async () => {
+    const { messageListeners, notificationsCreate } = setupChrome()
+    await import('./index')
+
+    const [listener] = messageListeners
+    const sendResponse = vi.fn()
+    listener({ action: 'notifyFailure', message: 'テスト通知' }, {}, sendResponse)
+    await flushMicrotasks()
+
+    expect(notificationsCreate).toHaveBeenCalledWith({
+      type: 'basic',
+      iconUrl: 'icons/icon48.png',
+      title: 'エラー',
+      message: 'テスト通知',
+    })
+    expect(sendResponse).toHaveBeenCalledWith({ success: true })
+  })
+
+  it('通知の表示に失敗しても例外にせず処理を続ける', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { messageListeners, notificationsCreate } = setupChrome()
+    notificationsCreate.mockRejectedValue(new Error('通知に失敗'))
+    await import('./index')
+
+    const [listener] = messageListeners
+    const sendResponse = vi.fn()
+    listener({ action: 'notifyFailure', message: 'テスト通知' }, {}, sendResponse)
+    await flushMicrotasks()
+
+    expect(sendResponse).toHaveBeenCalledWith({ success: true })
+
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('右クリックで選択テキストが無い場合は何もしない', async () => {
+    const { contextMenuListeners, notificationsCreate } = setupChrome()
+    await import('./index')
+
+    const [onClicked] = contextMenuListeners
+    await onClicked({ menuItemId: 'add-mute-keyword' })
+
+    expect(notificationsCreate).not.toHaveBeenCalled()
+    expect(addMuteKeywordToXMock).not.toHaveBeenCalled()
+  })
+
+  it('右クリックで対象外メニューIDの場合は何もしない', async () => {
+    const { contextMenuListeners, notificationsCreate } = setupChrome()
+    await import('./index')
+
+    const [onClicked] = contextMenuListeners
+    await onClicked({ menuItemId: 'other-menu', selectionText: 'テスト' })
+
+    expect(notificationsCreate).not.toHaveBeenCalled()
+    expect(addMuteKeywordToXMock).not.toHaveBeenCalled()
   })
 })

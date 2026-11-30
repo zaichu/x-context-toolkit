@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL } from './xMuteKeywords'
 import {
   fillMuteKeywordForm,
+  isMuteKeywordPage,
   isMuteKeywordsListPage,
   prepareAndFillMuteKeywordForm,
 } from './muteForm'
@@ -26,6 +27,28 @@ const renderMuteKeywordForm = (): { input: HTMLInputElement; button: HTMLButtonE
   makeVisible(button)
   return { input, button }
 }
+
+describe('isMuteKeywordPage', () => {
+  const originalLocation = window.location
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { value: originalLocation, configurable: true, writable: true })
+  })
+
+  const setHref = (href: string) => {
+    Object.defineProperty(window, 'location', { value: { href }, configurable: true, writable: true })
+  }
+
+  it('URLがミュートキーワード設定ページなら true を返す', () => {
+    setHref(ADD_MUTE_KEYWORDS_URL)
+    expect(isMuteKeywordPage()).toBe(true)
+  })
+
+  it('URLがミュートキーワード設定ページでなければ false を返す', () => {
+    setHref(MUTED_KEYWORDS_URL)
+    expect(isMuteKeywordPage()).toBe(false)
+  })
+})
 
 describe('isMuteKeywordsListPage', () => {
   const originalLocation = window.location
@@ -298,6 +321,75 @@ describe('fillMuteKeywordForm', () => {
 
     expect(clicked).toBe(true)
     // jsdomではクリック後に兆候が起きないため保存は未確認となる
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
+  })
+
+  it('formが無い場合はprimaryColumn内の唯一の保存ボタンを押す', async () => {
+    document.body.innerHTML = `
+      <div data-testid="primaryColumn">
+        <input name="keyword" />
+        <button type="submit">保存</button>
+      </div>
+    `
+    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
+    const button = document.querySelector('button[type="submit"]') as HTMLButtonElement
+    makeVisible(input)
+    makeVisible(button)
+
+    let clicked = false
+    button.addEventListener('click', (event) => { event.preventDefault(); clicked = true })
+
+    vi.useFakeTimers()
+    const resultPromise = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    const result = await resultPromise
+
+    expect(clicked).toBe(true)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
+  })
+
+  it('formが無い場合に保存ボタン候補が複数あるときは誤操作せずsuccess:falseで解決する', async () => {
+    document.body.innerHTML = `
+      <div data-testid="primaryColumn">
+        <input name="keyword" />
+        <button type="submit">保存</button>
+        <button type="submit">保存</button>
+      </div>
+    `
+    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
+    const buttons = Array.from(document.querySelectorAll('button[type="submit"]')) as HTMLButtonElement[]
+    makeVisible(input)
+    buttons.forEach((button) => makeVisible(button))
+
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    vi.useFakeTimers()
+    const resultPromise = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    const result = await resultPromise
+
+    expect(result.success).toBe(false)
+    consoleErrorSpy.mockRestore()
+  })
+
+  it('aria-disabled="true"の保存ボタンは有効になるまで待ってからクリックする', async () => {
+    const { input, button } = renderMuteKeywordForm()
+    button.setAttribute('aria-disabled', 'true')
+    let clicked = false
+    input.addEventListener('input', () => {
+      setTimeout(() => { button.removeAttribute('aria-disabled') }, 20)
+    })
+    button.addEventListener('click', () => {
+      if (button.getAttribute('aria-disabled') === 'true') throw new Error('無効なボタンがクリックされた')
+      clicked = true
+    })
+
+    vi.useFakeTimers()
+    const resultPromise = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    const result = await resultPromise
+
+    expect(clicked).toBe(true)
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
 })
