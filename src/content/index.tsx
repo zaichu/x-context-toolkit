@@ -102,14 +102,8 @@ const respondFillKeyword = async (
 
     if (result.success) {
       console.log(`ミュートキーワード「${keyword}」を入力しました`)
-      sendResponse({ success: true, timings: result.timings })
-    } else {
-      sendResponse({
-        success: false,
-        unconfirmed: result.unconfirmed,
-        timings: result.timings,
-      })
     }
+    sendResponse(result)
   } catch (error) {
     console.error('ミュートキーワード入力エラー:', error)
     sendResponse({ success: false })

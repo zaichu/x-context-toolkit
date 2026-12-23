@@ -129,6 +129,20 @@ describe('findBlockMenuItem', () => {
     expect(findBlockMenuItem('testuser')).toBeNull()
   })
 
+  it.each([
+    '<div role="menuitem">Block @alice2</div>',
+    '<div role="menuitem" data-testid="block">@ALICE_2をブロック</div>',
+    '<div role="menuitem">Block @alice2 (@alice)</div>',
+  ])('別人のメンションを含む項目は選ばない %s', (html) => {
+    document.body.innerHTML = html
+    expect(findBlockMenuItem('alice')).toBeNull()
+  })
+
+  it('大文字小文字を区別せず直後に日本語が続くメンションを照合する', () => {
+    document.body.innerHTML = '<div role="menuitem">@ALIceをブロック</div>'
+    expect(findBlockMenuItem('alice')).toBe(document.body.firstElementChild)
+  })
+
   it('data-testid付きでも別ユーザーの項目は選ばない', () => {
     document.body.innerHTML =
       '<div role="menuitem" data-testid="block">Block @otheruser</div>'
@@ -151,7 +165,7 @@ describe('findBlockConfirmButton', () => {
 
   it('data-testidで確認ボタンを見つける', () => {
     document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
-    expect(findBlockConfirmButton()).not.toBeNull()
+    expect(findBlockConfirmButton('alice')).not.toBeNull()
   })
 
   it('testidがない場合はダイアログ内のブロックボタンをテキストで見つける', () => {
@@ -161,10 +175,28 @@ describe('findBlockConfirmButton', () => {
         <button>Block</button>
       </div>
     `
-    expect(findBlockConfirmButton()?.textContent).toBe('Block')
+    expect(findBlockConfirmButton('alice')?.textContent).toBe('Block')
   })
 
-  it('ラベルのないXの#layers配下でも提示された確定ボタンを見つける', () => {
+  it.each(['<button data-testid="confirmationSheetConfirm">Block</button>', '<button>ブロック</button>'])(
+    '別人のダイアログ内のボタンは選ばない %s', (button) => {
+      document.body.innerHTML = `<div role="alertdialog">Block @alice2? ${button}</div>`
+      expect(findBlockConfirmButton('alice')).toBeNull()
+    },
+  )
+
+  it('同じ名前を繰り返すダイアログでは大文字小文字を区別しない', () => {
+    document.body.innerHTML = '<div role="dialog">@ALICEをブロックしますか？ @Alice <button>ブロック</button></div>'
+    expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
+  })
+
+  it('名前と隣接するボタンの文言を連結して別人と判定しない', () => {
+    document.body.innerHTML = '<div role="dialog"><h2>Block @Alice</h2><button>Block</button></div>'
+    expect(findBlockConfirmButton('aliceblock')).toBeNull()
+    expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
+  })
+
+  it('ダイアログのない#layers配下のボタンは位置だけで選ばない', () => {
     document.body.innerHTML = `
       <div id="layers">
         <div></div>
@@ -181,12 +213,12 @@ describe('findBlockConfirmButton', () => {
       </div>
     `
 
-    expect(findBlockConfirmButton()?.id).toBe('expected-confirm')
+    expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
   it('ダイアログがない場合はnullを返す', () => {
     document.body.innerHTML = ''
-    expect(findBlockConfirmButton()).toBeNull()
+    expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
   it('testid・文言・XPathが共存する場合はtestidを優先する', () => {
@@ -209,7 +241,7 @@ describe('findBlockConfirmButton', () => {
       </div>
       <button id="testid-confirm" data-testid="confirmationSheetConfirm">Block</button>
     `
-    expect(findBlockConfirmButton()?.id).toBe('testid-confirm')
+    expect(findBlockConfirmButton('alice')?.id).toBe('testid-confirm')
   })
 
   it('testidが無効な場合はダイアログ内の文言ボタンをXPathより優先する', () => {
@@ -232,7 +264,7 @@ describe('findBlockConfirmButton', () => {
       </div>
       <button id="testid-confirm" data-testid="confirmationSheetConfirm" disabled>Block</button>
     `
-    expect(findBlockConfirmButton()?.id).toBe('text-confirm')
+    expect(findBlockConfirmButton('alice')?.id).toBe('text-confirm')
   })
 
   it('解除ラベルのボタンは選ばず通常のブロックボタンを選ぶ', () => {
@@ -242,12 +274,20 @@ describe('findBlockConfirmButton', () => {
         <button id="text-confirm">Block</button>
       </div>
     `
-    expect(findBlockConfirmButton()?.id).toBe('text-confirm')
+    expect(findBlockConfirmButton('alice')?.id).toBe('text-confirm')
   })
 
-  it('文言ボタンが無い場合のみXPathを最後の手段として使う', () => {
+  it.each([
+    ['', ''],
+    ['Block?', ''],
+    ['Delete @alice?', ''],
+    ['Unblock @alice?', ''],
+    ['Block @alice2?', ''],
+    ['Block @alice?', 'Cancel'],
+  ])('XPathでブロック操作と対象を確かめられない候補は選ばない %s %s', (title, label) => {
     document.body.innerHTML = `
-      <div id="layers">
+      <div id="layers" role="dialog">
+        <h2>${title}</h2>
         <div></div>
         <div><div><div><div><div><div>
           <div></div>
@@ -255,23 +295,21 @@ describe('findBlockConfirmButton', () => {
             <div></div>
             <div>
               <div></div>
-              <div><button id="xpath-confirm"></button><button>cancel</button></div>
+              <div><button id="xpath-confirm">${label}</button><button>cancel</button></div>
             </div>
           </div>
         </div></div></div></div></div></div>
       </div>
-      <div role="alertdialog">
-        <button>Cancel</button>
-      </div>
     `
-    expect(findBlockConfirmButton()?.id).toBe('xpath-confirm')
+    expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
-  it('XPathの最後の手段に届いたときだけ警告を出す', () => {
+  it('対象とブロック操作を確認できる場合のみXPathを使い警告を出す', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       document.body.innerHTML = `
-        <div id="layers">
+        <div id="layers" role="alertdialog">
+          <h2>Block @Alice?</h2>
           <div></div>
           <div><div><div><div><div><div>
             <div></div>
@@ -284,11 +322,8 @@ describe('findBlockConfirmButton', () => {
             </div>
           </div></div></div></div></div></div>
         </div>
-        <div role="alertdialog">
-          <button>Cancel</button>
-        </div>
       `
-      expect(findBlockConfirmButton()?.id).toBe('xpath-confirm')
+      expect(findBlockConfirmButton('alice')?.id).toBe('xpath-confirm')
       expect(warn).toHaveBeenCalledOnce()
     } finally {
       warn.mockRestore()
@@ -299,7 +334,7 @@ describe('findBlockConfirmButton', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
-      expect(findBlockConfirmButton()).not.toBeNull()
+      expect(findBlockConfirmButton('alice')).not.toBeNull()
       expect(warn).not.toHaveBeenCalled()
     } finally {
       warn.mockRestore()
@@ -313,6 +348,16 @@ describe('pressBlockConfirmButton', () => {
     vi.useRealTimers()
   })
 
+  it('検索後に確認対象が変わったら押さない', async () => {
+    document.body.innerHTML = '<div role="dialog"><h2>Block @alice?</h2><button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    const click = vi.fn()
+    button.addEventListener('click', click)
+    document.querySelector('h2')!.textContent = 'Block @alice2?'
+    await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+    expect(click).not.toHaveBeenCalled()
+  })
+
   it('確認ボタンを押し、押下時に取得したシートが閉じたら成功する', async () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'alertdialog')
@@ -324,7 +369,7 @@ describe('pressBlockConfirmButton', () => {
       dialog.remove()
     })
 
-    await expect(pressBlockConfirmButton(confirmButton)).resolves.toBe(true)
+    await expect(pressBlockConfirmButton(confirmButton, 'alice')).resolves.toBe(true)
   })
 
   it('ボタンがdisabled化してもシートが残れば成功にしない', async () => {
@@ -339,7 +384,7 @@ describe('pressBlockConfirmButton', () => {
       confirmButton.disabled = true
     })
 
-    const result = pressBlockConfirmButton(confirmButton)
+    const result = pressBlockConfirmButton(confirmButton, 'alice')
     await vi.advanceTimersByTimeAsync(2_100)
     await expect(result).resolves.toBe(false)
   })
@@ -360,7 +405,7 @@ describe('pressBlockConfirmButton', () => {
       dialog.appendChild(replacement)
     })
 
-    const result = pressBlockConfirmButton(confirmButton)
+    const result = pressBlockConfirmButton(confirmButton, 'alice')
     await vi.advanceTimersByTimeAsync(2_100)
     await expect(result).resolves.toBe(false)
   })
@@ -373,6 +418,6 @@ describe('pressBlockConfirmButton', () => {
       confirmButton.remove()
     })
 
-    await expect(pressBlockConfirmButton(confirmButton)).resolves.toBe(true)
+    await expect(pressBlockConfirmButton(confirmButton, 'alice')).resolves.toBe(true)
   })
 })
