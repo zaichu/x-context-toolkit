@@ -1,4 +1,5 @@
 // Xのアカウントブロック機能で使うDOM操作ユーティリティ
+import { waitForCondition } from './waitForCondition'
 
 // ユーザー名として扱わない予約パス
 export const RESERVED_PROFILE_PATHS = [
@@ -149,4 +150,28 @@ export const findBlockConfirmButton = (): HTMLButtonElement | null => {
   }
 
   return null
+}
+
+const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
+const CONFIRM_CLOSE_POLL_MS = 50
+
+export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement): Promise<boolean> => {
+  const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
+  confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  return waitForCondition<true>(
+    () => {
+      if (sheetAtClick) {
+        return !sheetAtClick.isConnected ? true : undefined
+      }
+      return !confirmButton.isConnected && findBlockConfirmButton() === null
+        ? true
+        : undefined
+    },
+    {
+      timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
+      pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
+      observeTarget: document,
+      observeOptions: { childList: true, subtree: true },
+    },
+  ).then((closed) => closed === true).catch(() => false)
 }

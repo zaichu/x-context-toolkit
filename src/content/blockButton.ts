@@ -1,6 +1,11 @@
 // Xの各ポストに常設する🚫ブロックボタンの機能
 // 現在ページ内のX公式DOMだけを操作し、別タブ・別ウィンドウは一切開かない。
-import { extractUsernameFromProfileUrl, findBlockMenuItem, findBlockConfirmButton } from '../utils/xAccountActions'
+import {
+  extractUsernameFromProfileUrl,
+  findBlockMenuItem,
+  findBlockConfirmButton,
+  pressBlockConfirmButton,
+} from '../utils/xAccountActions'
 import { waitForCondition } from '../utils/waitForCondition'
 
 const TWEET_SELECTOR = 'article[data-testid="tweet"]'
@@ -66,9 +71,6 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
 // メニュー押下から確認ボタンが出るまで待つ上限
 const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
 const CONFIRM_APPEAR_POLL_MS = 50
-// 確認クリック後にシートが閉じたことを確かめる上限
-const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
-const CONFIRM_CLOSE_POLL_MS = 50
 
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
@@ -83,7 +85,7 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   const fast = await new Promise<
     | { status: 'menu-missing' }
     | { status: 'menu-pressed' }
-    | { status: 'pressed'; confirmButton: HTMLButtonElement; sheetAtClick: Element | null }
+    | { status: 'pressed'; result: Promise<boolean> }
   >((resolve) => {
     window.requestAnimationFrame(() => {
       const menuItem = findBlockMenuItem(username)
@@ -97,57 +99,30 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
         resolve({ status: 'menu-pressed' })
         return
       }
-      const sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
-      confirmButton.dispatchEvent(createClickEvent())
-      resolve({ status: 'pressed', confirmButton, sheetAtClick })
+      resolve({ status: 'pressed', result: pressBlockConfirmButton(confirmButton) })
     })
   })
   if (fast.status === 'menu-missing') {
     return false
   }
 
-  let confirmButton: HTMLButtonElement
-  let sheetAtClick: Element | null
   if (fast.status === 'pressed') {
-    confirmButton = fast.confirmButton
-    sheetAtClick = fast.sheetAtClick
-  } else {
-    const lateConfirmButton = await waitForCondition(
-      () => findBlockConfirmButton() ?? undefined,
-      {
-        timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
-        pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
-        observeTarget: document,
-        observeOptions: { childList: true, subtree: true },
-      },
-    )
-    if (!lateConfirmButton) {
-      return false
-    }
-    confirmButton = lateConfirmButton
-    sheetAtClick = confirmButton.closest('[role="alertdialog"], [role="dialog"]')
-    confirmButton.dispatchEvent(createClickEvent())
+    return fast.result
   }
-  // 成功の判定はボタンの有無ではなくシート自体の閉鎖で見る。
-  // 送信中のdisabled化やボタンの差し替えではシートが残るため成功にしない。
-  // 参照はクリック前に取得する（クリックでボタンが置き換えられると親を失うため）
-  const closed = await waitForCondition<true>(
-    () => {
-      if (sheetAtClick) {
-        return !sheetAtClick.isConnected ? true : undefined
-      }
-      return !confirmButton.isConnected && findBlockConfirmButton() === null
-        ? true
-        : undefined
-    },
+
+  const lateConfirmButton = await waitForCondition(
+    () => findBlockConfirmButton() ?? undefined,
     {
-      timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
-      pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
+      timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
+      pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
       observeTarget: document,
       observeOptions: { childList: true, subtree: true },
     },
-  ).catch(() => undefined)
-  return closed === true
+  )
+  if (!lateConfirmButton) {
+    return false
+  }
+  return pressBlockConfirmButton(lateConfirmButton)
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done' | 'failed'
