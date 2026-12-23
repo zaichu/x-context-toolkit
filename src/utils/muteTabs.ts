@@ -4,16 +4,14 @@ import {
   closeBackgroundTab,
   findExistingTab,
 } from './backgroundTab'
-import { ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL } from './xMuteKeywords'
+import {
+  ADD_MUTE_KEYWORDS_URL,
+  CONNECT_INTERVAL_MS,
+  CONNECT_TIMEOUT_MS,
+  MUTED_KEYWORDS_URL,
+  RESPONSE_TIMEOUT_MS,
+} from './xMuteKeywords'
 import type { FillMuteKeywordResponse, SaveTimings } from './xMuteKeywords'
-
-// コンテンツスクリプトへの接続を再試行する間隔・上限（タブ読み込み完了を待たず、早期登録済みのリスナーに届き次第すぐ送る）
-const CONNECT_INTERVAL_MS = 50
-const CONNECT_TIMEOUT_MS = 5_000
-// 接続後、応答（入力完了）を待つ上限。コンテンツ側の最大処理時間
-// （一覧経由で追加リンク5s＋入力待ち15s＋ボタン待ち5s＋settled猶予0.5s＝約25.5s）を
-// 上回ること。下回ると保存の途中で一時タブを閉じて中断させるため、余裕を持たせた値にする
-const RESPONSE_TIMEOUT_MS = 35_000
 
 type ExistingTabKind = 'add_muted_keyword' | 'muted_keywords'
 
