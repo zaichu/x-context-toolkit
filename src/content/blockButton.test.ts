@@ -29,6 +29,12 @@ const buildTweetArticle = (username: string, withCaret = true): HTMLElement => {
   return article
 }
 
+const stubSendMessage = () => {
+  const sendMessage = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('chrome', { runtime: { sendMessage } })
+  return sendMessage
+}
+
 describe('extractTweetAuthorUsername', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -152,8 +158,7 @@ describe('ブロックボタンの状態別スタイル', () => {
 
   it('処理中(processing)はidleと視覚的に区別できる', async () => {
     vi.useFakeTimers()
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser', false)
     document.body.appendChild(article)
@@ -172,8 +177,7 @@ describe('ブロックボタンの状態別スタイル', () => {
   })
 
   it('完了(done)は🚫から✅に表示が変わり視覚的に区別できる', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -286,9 +290,36 @@ describe('ブロックボタンのクリック挙動', () => {
     return { menuItem, confirmButton }
   }
 
+  const appendMenuAndPersistentDialog = (
+    article: HTMLElement,
+    onConfirm?: (context: { confirmButton: HTMLButtonElement; dialog: HTMLDivElement }) => void,
+  ) => {
+    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    caretButton.addEventListener('click', () => {
+      const menuItem = document.createElement('div')
+      menuItem.setAttribute('role', 'menuitem')
+      menuItem.textContent = 'Block @testuser'
+      document.body.appendChild(menuItem)
+
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'alertdialog')
+      const confirmButton = document.createElement('button')
+      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
+      confirmButton.textContent = 'Block'
+      dialog.appendChild(confirmButton)
+      menuItem.addEventListener('click', () => {
+        document.body.appendChild(dialog)
+      })
+      if (onConfirm) {
+        confirmButton.addEventListener('click', () => {
+          onConfirm({ confirmButton, dialog })
+        })
+      }
+    })
+  }
+
   it('1クリックでcaretメニューを開き、block項目と確認ボタンを押して完了表示になる', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -313,8 +344,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認シートが描画される前に確定ボタンを押す', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -346,8 +376,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認ボタンがメニュー押下より遅れて出現しても待って押す', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -379,8 +408,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('メニュー押下後に確認ボタンが出ない場合は再操作可能に戻し通知する', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -409,8 +437,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('別ユーザー向けのメニュー項目は操作しない', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const articleA = buildTweetArticle('userA')
     document.body.appendChild(articleA)
@@ -440,8 +467,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('caretボタンが見つからない場合は再操作可能に戻し通知する', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser', false)
     document.body.appendChild(article)
@@ -459,8 +485,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('block項目が見つからない場合は再操作可能に戻し通知する', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -475,30 +500,13 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認ボタンのクリック後にシートが閉じない場合は再操作可能に戻し通知する', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
-    caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
-
-      const dialog = document.createElement('div')
-      dialog.setAttribute('role', 'alertdialog')
-      const confirmButton = document.createElement('button')
-      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
-      dialog.appendChild(confirmButton)
-      menuItem.addEventListener('click', () => {
-        document.body.appendChild(dialog)
-      })
-    })
+    appendMenuAndPersistentDialog(article)
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await vi.waitFor(
@@ -514,32 +522,14 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認ボタンが送信中にdisabled化してもシートが残れば成功にしない', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
-    caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
-
-      const dialog = document.createElement('div')
-      dialog.setAttribute('role', 'alertdialog')
-      const confirmButton = document.createElement('button')
-      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
-      dialog.appendChild(confirmButton)
-      menuItem.addEventListener('click', () => {
-        document.body.appendChild(dialog)
-      })
-      confirmButton.addEventListener('click', () => {
-        confirmButton.disabled = true
-      })
+    appendMenuAndPersistentDialog(article, ({ confirmButton }) => {
+      confirmButton.disabled = true
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -556,39 +546,21 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認ボタンがdisabledな別ボタンへ置き換わってもシートが残れば成功にしない', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
-    caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
-
-      const dialog = document.createElement('div')
-      dialog.setAttribute('role', 'alertdialog')
-      const confirmButton = document.createElement('button')
-      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
-      dialog.appendChild(confirmButton)
-      menuItem.addEventListener('click', () => {
-        document.body.appendChild(dialog)
-      })
-      confirmButton.addEventListener('click', () => {
-        confirmButton.remove()
-        const replacement = document.createElement('button')
-        replacement.textContent = 'Block'
-        replacement.disabled = true
-        dialog.appendChild(replacement)
-        const error = document.createElement('div')
-        error.textContent = '通信に失敗しました'
-        dialog.appendChild(error)
-      })
+    appendMenuAndPersistentDialog(article, ({ confirmButton, dialog }) => {
+      confirmButton.remove()
+      const replacement = document.createElement('button')
+      replacement.textContent = 'Block'
+      replacement.disabled = true
+      dialog.appendChild(replacement)
+      const error = document.createElement('div')
+      error.textContent = '通信に失敗しました'
+      dialog.appendChild(error)
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -605,8 +577,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('自分自身の投稿では操作しない', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const profileLink = document.createElement('a')
     profileLink.setAttribute('data-testid', 'AppTabBar_Profile_Link')
@@ -632,8 +603,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('クリックのデフォルト動作と伝播を止め、ポストへ遷移させない', () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser', false)
     document.body.appendChild(article)
@@ -651,8 +621,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('処理中の二重クリックは無視しcaretメニューを多重に開かない', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -686,8 +655,7 @@ describe('ブロック失敗のその場表示', () => {
   })
 
   it('失敗時はその場で分かる表示になり再試行できる', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -702,8 +670,7 @@ describe('ブロック失敗のその場表示', () => {
   })
 
   it('失敗後に再試行して成功できる', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
@@ -736,8 +703,7 @@ describe('ブロック失敗のその場表示', () => {
   })
 
   it('投稿者を特定できない場合もその場で理由が分かる', async () => {
-    const sendMessage = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { runtime: { sendMessage } })
+    const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
     article.querySelector('[data-testid="Tweet-User-Avatar"]')?.remove()
