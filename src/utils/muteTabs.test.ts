@@ -266,6 +266,29 @@ describe('addMuteKeywordToX', () => {
     consoleErrorSpy.mockRestore()
   })
 
+  it('既存タブから保存未確認が返った場合は二重登録を避けるため新規タブへ再試行しない', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {
+      if (url === ADD_MUTE_KEYWORDS_URL) return [{ id: 900 }]
+      return []
+    })
+    const sendMessage = vi.fn().mockResolvedValue({
+      success: false,
+      unconfirmed: true,
+      timings: { inputFoundMs: 1, saveClickedMs: 2, settledMs: 3 },
+    })
+    const { create, remove } = stubChrome({ sendMessage, query })
+
+    const result = await addMuteKeywordToX('テスト')
+
+    expect(result).toBe(false)
+    expect(create).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+
+    consoleErrorSpy.mockRestore()
+  })
+
   it('既存タブへのメッセージ送信自体が失敗（受信不能）した場合は新規タブ方式へフォールバックする', async () => {
     const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {
       if (url === ADD_MUTE_KEYWORDS_URL) return [{ id: 900 }]
