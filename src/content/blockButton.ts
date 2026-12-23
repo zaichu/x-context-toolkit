@@ -94,12 +94,12 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
         return
       }
       menuItem.dispatchEvent(createClickEvent())
-      const confirmButton = findBlockConfirmButton()
+      const confirmButton = findBlockConfirmButton(username)
       if (!confirmButton) {
         resolve({ status: 'menu-pressed' })
         return
       }
-      resolve({ status: 'pressed', result: pressBlockConfirmButton(confirmButton) })
+      resolve({ status: 'pressed', result: pressBlockConfirmButton(confirmButton, username) })
     })
   })
   if (fast.status === 'menu-missing') {
@@ -111,7 +111,7 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   }
 
   const lateConfirmButton = await waitForCondition(
-    () => findBlockConfirmButton() ?? undefined,
+    () => findBlockConfirmButton(username) ?? undefined,
     {
       timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
       pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
@@ -122,7 +122,7 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   if (!lateConfirmButton) {
     return false
   }
-  return pressBlockConfirmButton(lateConfirmButton)
+  return pressBlockConfirmButton(lateConfirmButton, username)
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done' | 'failed'

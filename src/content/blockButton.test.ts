@@ -436,6 +436,37 @@ describe('ブロックボタンのクリック挙動', () => {
     )
   })
 
+  it.each([0, 100])('別人の確認ダイアログが%dms後に出ても確定しない', async (delay) => {
+    vi.useFakeTimers()
+    const sendMessage = stubSendMessage()
+    const article = buildTweetArticle('alice')
+    document.body.appendChild(article)
+    const button = insertBlockButton(article)!
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menuitem')
+    menu.textContent = 'Block @alice'
+    document.body.appendChild(menu)
+    const confirm = vi.fn()
+    const showDialog = () => {
+      const dialog = document.createElement('div')
+      dialog.setAttribute('role', 'alertdialog')
+      dialog.innerHTML = 'Block @alice2? <button data-testid="confirmationSheetConfirm">Block</button>'
+      dialog.querySelector('button')!.addEventListener('click', confirm)
+      document.body.appendChild(dialog)
+    }
+    menu.addEventListener('click', () => {
+      if (delay) setTimeout(showDialog, delay)
+      else showDialog()
+    })
+
+    button.click()
+    await vi.advanceTimersByTimeAsync(2200)
+
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ action: 'notifyFailure' }))
+  })
+
   it('別ユーザー向けのメニュー項目は操作しない', async () => {
     const sendMessage = stubSendMessage()
 
