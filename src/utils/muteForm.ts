@@ -1,5 +1,12 @@
 import { waitForCondition } from './waitForCondition'
-import { ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL } from './xMuteKeywords'
+import {
+  ADD_KEYWORD_LINK_TIMEOUT_MS,
+  ADD_MUTE_KEYWORDS_URL,
+  KEYWORD_INPUT_TIMEOUT_MS,
+  ADD_BUTTON_TIMEOUT_MS,
+  MUTED_KEYWORDS_URL,
+  SAVE_SETTLE_FALLBACK_TIMEOUT_MS,
+} from './xMuteKeywords'
 import type { FillMuteKeywordResponse } from './xMuteKeywords'
 
 // 現在のページがミュートキーワード設定ページかチェック
@@ -36,7 +43,7 @@ const waitForAddKeywordLink = async (): Promise<HTMLAnchorElement | null> => {
   const link = await waitForCondition<HTMLAnchorElement>(
     () => (document.querySelector(ADD_KEYWORD_LINK_SELECTOR) as HTMLAnchorElement | null) ?? undefined,
     {
-      timeoutMs: 5_000,
+      timeoutMs: ADD_KEYWORD_LINK_TIMEOUT_MS,
       pollIntervalMs: 100,
       observeTarget: document,
       observeOptions: { childList: true, subtree: true },
@@ -109,7 +116,7 @@ const waitForKeywordInput = async (): Promise<HTMLInputElement> => {
       return keywordInput && !keywordInput.disabled ? keywordInput : undefined
     },
     {
-      timeoutMs: 15_000,
+      timeoutMs: KEYWORD_INPUT_TIMEOUT_MS,
       pollIntervalMs: 100,
       observeTarget: document,
       observeOptions: {
@@ -192,7 +199,7 @@ const waitForAddButtonEnabled = async (): Promise<HTMLButtonElement | null> => {
   const button = await waitForCondition<HTMLButtonElement>(
     () => findAddButton() ?? undefined,
     {
-      timeoutMs: 5_000,
+      timeoutMs: ADD_BUTTON_TIMEOUT_MS,
       pollIntervalMs: 100,
       observeTarget: document,
       observeOptions: {
@@ -212,7 +219,6 @@ const waitForAddButtonEnabled = async (): Promise<HTMLButtonElement | null> => {
 // カバーでき、かつ以前の3,000ms固定待機に比べて大幅に短い。
 // この待機はあくまで保存リクエストの完了を待つための猶予であり、タブは
 // waitForSaveToSettleの解決後にのみ閉じるため、猶予中にリクエストがキャンセルされることはない。
-const SAVE_SETTLE_FALLBACK_TIMEOUT_MS = 500
 
 // 保存クリック後、通信をキャンセルせず、妥当な成功の兆候を有限時間待つ。
 // 次のいずれかを検知でき次第、trueで即座に完了する:
