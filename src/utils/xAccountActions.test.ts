@@ -4,6 +4,7 @@ import {
   extractUsernameFromProfileUrl,
   findBlockMenuItem,
   findBlockConfirmButton,
+  pressBlockConfirmButton,
 } from './xAccountActions'
 
 describe('extractUsernameFromProfileUrl', () => {
@@ -303,5 +304,75 @@ describe('findBlockConfirmButton', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+})
+
+describe('pressBlockConfirmButton', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.useRealTimers()
+  })
+
+  it('確認ボタンを押し、押下時に取得したシートが閉じたら成功する', async () => {
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'alertdialog')
+    const confirmButton = document.createElement('button')
+    confirmButton.textContent = 'Block'
+    dialog.appendChild(confirmButton)
+    document.body.appendChild(dialog)
+    confirmButton.addEventListener('click', () => {
+      dialog.remove()
+    })
+
+    await expect(pressBlockConfirmButton(confirmButton)).resolves.toBe(true)
+  })
+
+  it('ボタンがdisabled化してもシートが残れば成功にしない', async () => {
+    vi.useFakeTimers()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'alertdialog')
+    const confirmButton = document.createElement('button')
+    confirmButton.textContent = 'Block'
+    dialog.appendChild(confirmButton)
+    document.body.appendChild(dialog)
+    confirmButton.addEventListener('click', () => {
+      confirmButton.disabled = true
+    })
+
+    const result = pressBlockConfirmButton(confirmButton)
+    await vi.advanceTimersByTimeAsync(2_100)
+    await expect(result).resolves.toBe(false)
+  })
+
+  it('ボタンが差し替わっても押下時のシートが残れば成功にしない', async () => {
+    vi.useFakeTimers()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'alertdialog')
+    const confirmButton = document.createElement('button')
+    confirmButton.textContent = 'Block'
+    dialog.appendChild(confirmButton)
+    document.body.appendChild(dialog)
+    confirmButton.addEventListener('click', () => {
+      confirmButton.remove()
+      const replacement = document.createElement('button')
+      replacement.textContent = 'Block'
+      replacement.disabled = true
+      dialog.appendChild(replacement)
+    })
+
+    const result = pressBlockConfirmButton(confirmButton)
+    await vi.advanceTimersByTimeAsync(2_100)
+    await expect(result).resolves.toBe(false)
+  })
+
+  it('シートが無い場合はボタンが消え確認ボタンが残らなければ成功する', async () => {
+    const confirmButton = document.createElement('button')
+    confirmButton.textContent = 'Block'
+    document.body.appendChild(confirmButton)
+    confirmButton.addEventListener('click', () => {
+      confirmButton.remove()
+    })
+
+    await expect(pressBlockConfirmButton(confirmButton)).resolves.toBe(true)
   })
 })
