@@ -97,6 +97,16 @@ describe('findBlockMenuItem', () => {
     expect(findBlockMenuItem('UNBLOCK_USER')?.dataset.testid).toBe('block')
   })
 
+  it('文言経路では対象メンションのない項目を選ばない', () => {
+    document.body.innerHTML = '<div role="menuitem">Block</div>'
+    expect(findBlockMenuItem('testuser')).toBeNull()
+  })
+
+  it('文言経路では対象メンションを含めて解除ラベルを判定する', () => {
+    document.body.innerHTML = '<div role="menuitem">Block @unblockme</div>'
+    expect(findBlockMenuItem('unblockme')).toBeNull()
+  })
+
   it('日本語表記の項目も対象にする', () => {
     document.body.innerHTML = `
       <div role="menuitem">@testuser をブロック</div>
