@@ -74,39 +74,38 @@ const isUndoActionLabel = (text: string): boolean => /解除|unblock/i.test(text
 
 const BLOCK_KEYWORDS = ['block', 'ブロック']
 
+const isBlockMenuItem = (
+  item: HTMLElement,
+  targetMention: string,
+  source: 'testId' | 'text'
+): boolean => {
+  const text = item.textContent ?? ''
+  const normalized = text.toLowerCase()
+  if (!normalized.includes(targetMention) && (source === 'text' || normalized.includes('@'))) {
+    return false
+  }
+
+  const label = source === 'testId' ? normalized.replaceAll(targetMention, '') : text
+  return (
+    !isUndoActionLabel(label) &&
+    (source === 'testId' || BLOCK_KEYWORDS.some((keyword) => normalized.includes(keyword)))
+  )
+}
+
 // 開いているメニュー内から対象ユーザーのブロック項目を検索する
 export const findBlockMenuItem = (username: string): HTMLElement | null => {
   const targetMention = `@${username}`.toLowerCase()
   const testIdItem = document.querySelector<HTMLElement>('[data-testid="block"]')
-  if (testIdItem) {
-    const normalized = (testIdItem.textContent ?? '').toLowerCase()
-    if (!normalized.includes('@') || normalized.includes(targetMention)) {
-      const label = normalized.replaceAll(targetMention, '')
-      if (!isUndoActionLabel(label)) {
-        return testIdItem
-      }
-    }
+  if (testIdItem && isBlockMenuItem(testIdItem, targetMention, 'testId')) {
+    return testIdItem
   }
 
   const items = document.querySelectorAll<HTMLElement>('[role="menuitem"]')
 
   for (const item of items) {
-    const text = item.textContent ?? ''
-    const normalized = text.toLowerCase()
-
-    if (isUndoActionLabel(text)) {
-      continue
+    if (isBlockMenuItem(item, targetMention, 'text')) {
+      return item
     }
-
-    if (!BLOCK_KEYWORDS.some((keyword) => normalized.includes(keyword))) {
-      continue
-    }
-
-    if (!normalized.includes(targetMention)) {
-      continue
-    }
-
-    return item
   }
 
   return null
