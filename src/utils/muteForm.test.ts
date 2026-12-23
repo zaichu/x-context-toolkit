@@ -123,6 +123,24 @@ describe('fillMuteKeywordForm', () => {
     document.body.innerHTML = ''
   })
 
+  it.each(['編集中', '  '])('入力済みの値「%s」を変更せず保存もしない', async (draft) => {
+    const { input, button } = renderMuteKeywordForm()
+    input.value = draft
+    const onInput = vi.fn()
+    const onSave = vi.fn()
+    input.addEventListener('input', onInput)
+    button.addEventListener('click', onSave)
+
+    vi.useFakeTimers()
+    const result = fillMuteKeywordForm('追加する語')
+    await vi.runAllTimersAsync()
+
+    expect(input.value).toBe(draft)
+    expect(onInput).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false, inputOccupied: true })
+  })
+
   it('キーワードをネイティブsetterで一括設定し、input/changeイベントを1回ずつ発火する（1文字ごとの入力をしない）', async () => {
     const { input } = renderMuteKeywordForm()
     let inputEvents = 0

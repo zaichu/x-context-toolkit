@@ -68,6 +68,7 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
   try {
     // ページが読み込まれ、キーワード入力フィールドが使えるようになるまで待機
     const inputField = await waitForKeywordInput()
+    if (inputField.value !== '') return { success: false, inputOccupied: true }
     const tInputFound = performance.now()
 
     // キーワードを一括入力

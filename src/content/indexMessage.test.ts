@@ -123,6 +123,17 @@ describe('content/index message handling', () => {
     expect(muteForm.prepareAndFillMuteKeywordForm).toHaveBeenCalledWith('テスト')
   })
 
+  it('入力済みで操作を中止したことを送信元に返す', async () => {
+    const { messageListeners, muteForm } = await loadIndex(true)
+    vi.mocked(muteForm.fillMuteKeywordForm).mockResolvedValue({ success: false, inputOccupied: true })
+    const sendResponse = vi.fn()
+    messageListeners[0]({ action: 'fillMuteKeyword', keyword: 'テスト' }, {}, sendResponse)
+
+    await vi.waitFor(() => {
+      expect(sendResponse).toHaveBeenCalledWith({ success: false, inputOccupied: true })
+    })
+  })
+
   it('フォーム処理が未確認の場合はunconfirmed付きで応答する', async () => {
     const { messageListeners, muteForm } = await loadIndex(true)
     vi.mocked(muteForm.fillMuteKeywordForm).mockResolvedValue({ success: false, unconfirmed: true })

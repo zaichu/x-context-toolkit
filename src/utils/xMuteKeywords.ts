@@ -24,4 +24,5 @@ export interface SaveTimings {
 
 export type FillMuteKeywordResponse =
   | { success: true; timings?: SaveTimings; unconfirmed?: never }
-  | { success: false; unconfirmed?: true; timings?: SaveTimings }
+  | { success: false; unconfirmed?: true; timings?: SaveTimings; inputOccupied?: never }
+  | { success: false; inputOccupied: true; unconfirmed?: never; timings?: never }

@@ -247,6 +247,25 @@ describe('addMuteKeywordToX', () => {
     expect(sendMessage).toHaveBeenCalledWith(900, { action: 'fillMuteKeyword', keyword: 'テスト' })
   })
 
+  it.each([
+    [ADD_MUTE_KEYWORDS_URL, 'fillMuteKeyword'],
+    [MUTED_KEYWORDS_URL, 'prepareAndFillMuteKeyword'],
+  ])('既存の%sで入力済みなら一時タブで保存し、一時タブだけ閉じる', async (url, action) => {
+    const query = vi.fn().mockImplementation(async (filter) => filter.url === url ? [{ id: 900 }] : [])
+    const sendMessage = vi.fn()
+      .mockResolvedValueOnce({ success: false, inputOccupied: true })
+      .mockResolvedValueOnce({ success: true })
+    const { create, remove } = stubChrome({ sendMessage, query })
+
+    await expect(addMuteKeywordToX('テスト')).resolves.toBe(true)
+    expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+    expect(sendMessage).toHaveBeenNthCalledWith(1, 900, { action, keyword: 'テスト' })
+    expect(sendMessage).toHaveBeenNthCalledWith(2, TAB_ID, { action: 'fillMuteKeyword', keyword: 'テスト' })
+    expect(remove).toHaveBeenCalledOnce()
+    expect(remove).toHaveBeenCalledWith(TAB_ID)
+  })
+
   it('既存タブ内のフォーム処理自体が失敗した場合は二重登録を避けるため新規タブへ再試行しない', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {

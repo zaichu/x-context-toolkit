@@ -56,14 +56,7 @@ type ReuseResult =
   | { handled: true; response: FillMuteKeywordResponse | undefined }
   | { handled: false }
 
-// 既存のX設定タブ（add_muted_keyword優先、次点でmuted_keywords）を再利用できるか試みる。
-// 既存タブが見つからない、またはメッセージが未送達と確定できる場合のみhandled:falseを返し、
-// 呼び出し元が新規一時タブ方式へフォールバックする。
-// 送信後に応答がない（応答待ち超過）場合は、コンテンツスクリプト側で処理が継続している
-// 可能性があり新規タブへの再送が二重登録になりうるため、フォールバックせず
-// 応答なし（response:undefined）の未確認として扱う。
-// フォーム処理の結果が返った場合（失敗・保存未確認を含む）も、二重登録を避けるため
-// 新規タブへの再試行をしないことを呼び出し元へ伝えるためhandled:trueを返す。
+// 二重登録を避けるため、既存タブで保存に進んでいないと分かる場合だけ一時タブに切り替える。
 const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise<ReuseResult> => {
   let existing: { tabId: number; kind: ExistingTabKind } | null
   try {
@@ -81,6 +74,7 @@ const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise
 
   try {
     const response = await requestFillMuteKeyword(existing.tabId, action, keyword, marks)
+    if (response?.success === false && response.inputOccupied) return { handled: false }
     return { handled: true, response }
   } catch (error) {
     // 応答待ち超過はメッセージが届いた可能性があり、フォーム処理が継続しているかもしれない。
@@ -104,8 +98,6 @@ export const addMuteKeywordToX = async (keyword: string): Promise<boolean> => {
     const trimmedKeyword = keyword.trim()
     if (!trimmedKeyword) throw new Error('キーワードが空です')
 
-    // 既存のX設定タブがあれば再利用する（cold loadの回避）。
-    // 既存タブが見つからない/メッセージが届かない場合のみ新規一時タブ方式にフォールバックする。
     const reuseResult = await tryReuseExistingTab(trimmedKeyword, marks)
     let response: FillMuteKeywordResponse | undefined
     if (reuseResult.handled) {
