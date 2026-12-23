@@ -39,11 +39,8 @@ export const handleUrlChange = (): void => {
 const initialize = () => {
   if (isMuteKeywordPage()) {
     console.log('Xのミュートキーワード設定ページを検出しました')
-    return
   }
-
-  // タイムライン等のポストへ🚫ブロックボタンを常設する
-  startTweetObserver()
+  handleUrlChange()
 }
 
 export const observeUrlChange = (): void => {

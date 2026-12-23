@@ -50,6 +50,14 @@ describe('SPA遷移でのボタン付け直し', () => {
     vi.restoreAllMocks()
   })
 
+  it('初期表示がタイムラインなら既存投稿にボタンを付ける', async () => {
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const mod = await import('./index')
+    expect(article.querySelector('.block-button')).not.toBeNull()
+    mod.stopTweetObserver()
+  })
+
   it('タイムラインでは既存投稿にボタンを付ける', async () => {
     const mod = await import('./index')
     const article = buildTweetArticle('testuser')
