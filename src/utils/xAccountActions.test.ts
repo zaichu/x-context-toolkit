@@ -103,9 +103,23 @@ describe('findBlockMenuItem', () => {
     expect(findBlockMenuItem('testuser')).toBeNull()
   })
 
-  it('文言経路では対象メンションを含めて解除ラベルを判定する', () => {
+  it('文言経路でもユーザー名のunblockは解除操作とみなさない', () => {
     document.body.innerHTML = '<div role="menuitem">Block @unblockme</div>'
-    expect(findBlockMenuItem('unblockme')).toBeNull()
+    expect(findBlockMenuItem('unblockme')).toBe(document.body.firstElementChild)
+  })
+
+  it('ユーザー名のblockを含むフォローやミュートを飛ばしてブロックを選ぶ', () => {
+    document.body.innerHTML = `
+      <div role="menuitem">@blocknewsをフォロー</div>
+      <div role="menuitem">Mute @blocknews</div>
+      <div role="menuitem">@blocknewsをブロック</div>
+    `
+    expect(findBlockMenuItem('blocknews')).toBe(document.body.lastElementChild)
+  })
+
+  it('data-testid付きでも別操作は選ばない', () => {
+    document.body.innerHTML = '<div role="menuitem" data-testid="block">Follow @blocknews</div>'
+    expect(findBlockMenuItem('blocknews')).toBeNull()
   })
 
   it('日本語表記の項目も対象にする', () => {
@@ -166,6 +180,18 @@ describe('findBlockConfirmButton', () => {
   it('data-testidで確認ボタンを見つける', () => {
     document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
     expect(findBlockConfirmButton('alice')).not.toBeNull()
+  })
+
+  it.each(['Unblock', 'ブロック解除', '削除', 'Mute @blocknews', 'Cancel block', ''])(
+    'data-testidがあってもブロックと確認できない操作は選ばない %s', (label) => {
+      document.body.innerHTML = `<div role="dialog"><button data-testid="confirmationSheetConfirm">${label}</button></div>`
+      expect(findBlockConfirmButton('blocknews')).toBeNull()
+    },
+  )
+
+  it('文言経路でもユーザー名のunblockを除いて確認操作を判定する', () => {
+    document.body.innerHTML = '<div role="dialog"><button>Block @unblockme</button></div>'
+    expect(findBlockConfirmButton('unblockme')).toBe(document.querySelector('button'))
   })
 
   it('testidがない場合はダイアログ内のブロックボタンをテキストで見つける', () => {
@@ -281,6 +307,8 @@ describe('findBlockConfirmButton', () => {
     ['', ''],
     ['Block?', ''],
     ['Delete @alice?', ''],
+    ['Cancel block @alice?', ''],
+    ['Block? Delete @alice?', ''],
     ['Unblock @alice?', ''],
     ['Block @alice2?', ''],
     ['Block @alice?', 'Cancel'],
@@ -346,6 +374,16 @@ describe('pressBlockConfirmButton', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.useRealTimers()
+  })
+
+  it('検索後に確認操作が解除に変わったら押さない', async () => {
+    document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
+    const button = findBlockConfirmButton('alice')!
+    const click = vi.fn(() => button.remove())
+    button.addEventListener('click', click)
+    button.textContent = 'Unblock'
+    await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+    expect(click).not.toHaveBeenCalled()
   })
 
   it('検索後に確認対象が変わったら押さない', async () => {

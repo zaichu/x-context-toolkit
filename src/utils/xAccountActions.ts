@@ -70,10 +70,6 @@ export const extractUsernameFromProfileUrl = (url: string): string | null => {
   return username
 }
 
-// ブロック解除の項目を誤って選ばないための判定
-const isUndoActionLabel = (text: string): boolean => /解除|unblock/i.test(text)
-
-const BLOCK_KEYWORDS = ['block', 'ブロック']
 const DIALOG_SELECTOR = '[role="alertdialog"], [role="dialog"]'
 
 const matchesTarget = (text: string, targetMention: string, allowMissing: boolean): boolean => {
@@ -81,22 +77,18 @@ const matchesTarget = (text: string, targetMention: string, allowMissing: boolea
   return mentions ? mentions.every((mention) => mention === targetMention) : allowMissing
 }
 
+const isBlockAction = (text: string, targetMention: string): boolean => {
+  const label = text.replaceAll(targetMention, '').trim()
+  return /^(?:block|(?:さん)?(?:を\s*)?ブロック(?:する)?)$/.test(label)
+}
+
 const isBlockMenuItem = (
   item: HTMLElement,
   targetMention: string,
   source: 'testId' | 'text'
 ): boolean => {
-  const text = item.textContent ?? ''
-  const normalized = text.toLowerCase()
-  if (!matchesTarget(normalized, targetMention, source === 'testId')) {
-    return false
-  }
-
-  const label = source === 'testId' ? normalized.replaceAll(targetMention, '') : text
-  return (
-    !isUndoActionLabel(label) &&
-    (source === 'testId' || BLOCK_KEYWORDS.some((keyword) => normalized.includes(keyword)))
-  )
+  const text = (item.textContent ?? '').toLowerCase()
+  return matchesTarget(text, targetMention, source === 'testId') && isBlockAction(text, targetMention)
 }
 
 // 開いているメニュー内から対象ユーザーのブロック項目を検索する
@@ -125,27 +117,25 @@ const confirmationText = (node: Node): string => {
   return Array.from(node.childNodes, confirmationText).join('')
 }
 
-const matchesConfirmTarget = (button: HTMLButtonElement, username: string): boolean => {
+const isBlockConfirmButton = (button: HTMLButtonElement, username: string): boolean => {
+  const targetMention = `@${username}`.toLowerCase()
+  if (button.disabled || !isBlockAction((button.textContent ?? '').toLowerCase(), targetMention)) return false
   const sheet = button.closest(DIALOG_SELECTOR) ?? button
-  return matchesTarget(confirmationText(sheet).toLowerCase(), `@${username}`.toLowerCase(), true)
+  return matchesTarget(confirmationText(sheet).toLowerCase(), targetMention, true)
 }
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
   const testIdButton = document.querySelector<HTMLButtonElement>(
     '[data-testid="confirmationSheetConfirm"]'
   )
-  if (testIdButton && !testIdButton.disabled && matchesConfirmTarget(testIdButton, username)) {
+  if (testIdButton && isBlockConfirmButton(testIdButton, username)) {
     return testIdButton
   }
 
   const dialog = document.querySelector(DIALOG_SELECTOR)
   if (!dialog) return null
   for (const button of dialog.querySelectorAll('button')) {
-    const text = (button.textContent ?? '').toLowerCase()
-    if (button.disabled || isUndoActionLabel(text)) continue
-    if (BLOCK_KEYWORDS.some((keyword) => text.includes(keyword)) && matchesConfirmTarget(button, username)) {
-      return button
-    }
+    if (isBlockConfirmButton(button, username)) return button
   }
 
   const xConfirmButton = document.evaluate(
@@ -162,8 +152,8 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   const text = confirmationText(sheet).toLowerCase()
   const targetMention = `@${username}`.toLowerCase()
   if (!matchesTarget(text, targetMention, false)) return null
-  const label = text.replaceAll(targetMention, '')
-  if (isUndoActionLabel(label) || !BLOCK_KEYWORDS.some((keyword) => label.includes(keyword))) return null
+  const question = text.split(/[?？]/, 1)[0].trim().replace(/しますか$/, '')
+  if (!question.includes(targetMention) || !isBlockAction(question, targetMention)) return null
   console.warn('findBlockConfirmButton: absolute XPath fallback matched')
   return xConfirmButton
 }
@@ -172,7 +162,10 @@ const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
 const CONFIRM_CLOSE_POLL_MS = 50
 
 export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
-  if (!matchesConfirmTarget(confirmButton, username)) return Promise.resolve(false)
+  const valid = confirmButton.textContent?.trim()
+    ? isBlockConfirmButton(confirmButton, username)
+    : findBlockConfirmButton(username) === confirmButton
+  if (!valid) return Promise.resolve(false)
   const sheetAtClick = confirmButton.closest(DIALOG_SELECTOR)
   confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   return waitForCondition<true>(

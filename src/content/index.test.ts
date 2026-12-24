@@ -58,13 +58,20 @@ describe('SPA遷移でのボタン付け直し', () => {
     mod.stopTweetObserver()
   })
 
-  it('タイムラインでは既存投稿にボタンを付ける', async () => {
+  it('通常ページ間の遷移では既存投稿を再走査せず新しい投稿も監視する', async () => {
+    const existing = buildTweetArticle('existing')
+    document.body.appendChild(existing)
     const mod = await import('./index')
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    mod.handleUrlChange()
-    expect(article.querySelector('.block-button')).not.toBeNull()
-    mod.stopTweetObserver()
+    const search = vi.spyOn(existing, 'querySelector')
+    try {
+      mod.handleUrlChange()
+      const article = buildTweetArticle('testuser')
+      document.body.appendChild(article)
+      await vi.waitFor(() => expect(article.querySelector('.block-button')).not.toBeNull())
+      expect(search).not.toHaveBeenCalled()
+    } finally {
+      mod.stopTweetObserver()
+    }
   })
 
   it('設定ページでは付けずタイムラインに戻ると付け直す', async () => {

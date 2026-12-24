@@ -68,9 +68,9 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   cancelable: true,
 })
 
-// メニュー押下から確認ボタンが出るまで待つ上限
+const MENU_APPEAR_TIMEOUT_MS = 500
 const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
-const CONFIRM_APPEAR_POLL_MS = 50
+const APPEAR_POLL_MS = 50
 
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
@@ -80,49 +80,40 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   }
   caretButton.dispatchEvent(createClickEvent())
 
-  // メニューと確認シートを画面に出さないよう1フレーム内で押す。
-  // 同期で出ない確認ボタンだけ出現待ちに回し、従来成功していた経路は遅くしない。
-  const fast = await new Promise<
-    | { status: 'menu-missing' }
-    | { status: 'menu-pressed' }
-    | { status: 'pressed'; result: Promise<boolean> }
-  >((resolve) => {
+  const pressMenuItem = async (menuItem: HTMLElement): Promise<boolean> => {
+    menuItem.dispatchEvent(createClickEvent())
+    const confirmButton = findBlockConfirmButton(username) ?? await waitForCondition(
+      () => findBlockConfirmButton(username) ?? undefined,
+      {
+        timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
+        pollIntervalMs: APPEAR_POLL_MS,
+        observeTarget: document,
+        observeOptions: { childList: true, subtree: true },
+      },
+    )
+    return confirmButton ? pressBlockConfirmButton(confirmButton, username) : false
+  }
+
+  // メニューと確認シートが同期で開く場合は描画前に両方押す。
+  const fast = await new Promise<boolean | undefined>((resolve) => {
     window.requestAnimationFrame(() => {
       const menuItem = findBlockMenuItem(username)
-      if (!menuItem) {
-        resolve({ status: 'menu-missing' })
-        return
-      }
-      menuItem.dispatchEvent(createClickEvent())
-      const confirmButton = findBlockConfirmButton(username)
-      if (!confirmButton) {
-        resolve({ status: 'menu-pressed' })
-        return
-      }
-      resolve({ status: 'pressed', result: pressBlockConfirmButton(confirmButton, username) })
+      resolve(menuItem ? pressMenuItem(menuItem) : undefined)
     })
   })
-  if (fast.status === 'menu-missing') {
-    return false
-  }
+  if (fast !== undefined) return fast
 
-  if (fast.status === 'pressed') {
-    return fast.result
-  }
-
-  const lateConfirmButton = await waitForCondition(
-    () => findBlockConfirmButton(username) ?? undefined,
+  const menuItem = await waitForCondition(
+    () => findBlockMenuItem(username) ?? undefined,
     {
-      timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
-      pollIntervalMs: CONFIRM_APPEAR_POLL_MS,
+      timeoutMs: MENU_APPEAR_TIMEOUT_MS,
+      pollIntervalMs: APPEAR_POLL_MS,
       observeTarget: document,
       observeOptions: { childList: true, subtree: true },
     },
   )
-  if (!lateConfirmButton) {
-    return false
-  }
-  return pressBlockConfirmButton(lateConfirmButton, username)
+  if (!menuItem || findBlockMenuItem(username) !== menuItem) return false
+  return pressMenuItem(menuItem)
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done' | 'failed'
@@ -251,8 +242,7 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
   }
 
   const grokAction = findGrokAction(article)
-  const insertionContainer = grokAction?.parentElement
-  if (!grokAction || !insertionContainer) {
+  if (!grokAction) {
     return null
   }
 
@@ -266,57 +256,30 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
     void handleBlockButtonClick(article, button, event)
   })
 
-  let blockAction: HTMLElement = button
-  if (grokAction.tagName !== 'BUTTON') {
-    blockAction = grokAction.cloneNode(false) as HTMLElement
-    blockAction.removeAttribute('id')
-    blockAction.removeAttribute('data-testid')
-    blockAction.removeAttribute('aria-label')
-    blockAction.removeAttribute('title')
-    blockAction.removeAttribute('role')
-    blockAction.appendChild(button)
-  }
-
-  // Grok枠と同じ親の直下にブロック枠だけを増やすとspace-between等で右側の枠から離れて見えるため、
-  // 左側グループへまとめてGrokの隣に固定し、親直下の要素数（左側グループ／もっと見る枠の2つ）を保つ
-  const leftGroup = document.createElement('div')
-  leftGroup.style.display = 'flex'
-  leftGroup.style.alignItems = 'center'
-  insertionContainer.insertBefore(leftGroup, grokAction)
-  leftGroup.appendChild(blockAction)
-  leftGroup.appendChild(grokAction)
+  // Reactが枠を元の親から取り外せるよう、Grok枠の中で横に並べる。
+  grokAction.style.display = 'flex'
+  grokAction.style.flexDirection = 'row'
+  grokAction.style.alignItems = 'center'
+  grokAction.prepend(button)
 
   return button
 }
 
-// article要素を処理する（ブロックボタン挿入のエントリーポイント）
-const processArticle = (article: Element): void => {
-  if (article instanceof HTMLElement && article.matches(TWEET_SELECTOR)) {
-    insertBlockButton(article)
-  }
-}
-
-// 追加ノードから対象articleを抽出して処理する
-const processAddedNode = (node: Node): void => {
-  if (!(node instanceof HTMLElement)) {
-    return
-  }
-  processArticle(node)
-  node.querySelectorAll(TWEET_SELECTOR).forEach(processArticle)
-  const containingArticle = node.closest(TWEET_SELECTOR)
-  if (containingArticle) {
-    processArticle(containingArticle)
-  }
-}
-
 // React SPAで動的追加されるポストへMutationObserverで追従し、🚫ボタンを挿入する
 export const observeTweetArticles = (root: HTMLElement = document.body): MutationObserver => {
-  root.querySelectorAll(TWEET_SELECTOR).forEach(processArticle)
+  root.querySelectorAll<HTMLElement>(TWEET_SELECTOR).forEach(insertBlockButton)
 
   const observer = new MutationObserver((mutations) => {
+    const articles = new Set<HTMLElement>()
     for (const mutation of mutations) {
-      mutation.addedNodes.forEach(processAddedNode)
+      for (const node of mutation.addedNodes) {
+        if (!(node instanceof HTMLElement) || node.classList.contains(BLOCK_BUTTON_CLASS)) continue
+        const article = node.closest<HTMLElement>(TWEET_SELECTOR)
+        if (article) articles.add(article)
+        node.querySelectorAll<HTMLElement>(TWEET_SELECTOR).forEach((child) => articles.add(child))
+      }
     }
+    articles.forEach(insertBlockButton)
   })
 
   observer.observe(root, { childList: true, subtree: true })
