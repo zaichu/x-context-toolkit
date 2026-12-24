@@ -13,9 +13,9 @@ export const openBackgroundTab = async (url: string): Promise<number> => {
 // 受信可能になった時点ですぐに処理を始める（読み込み完了を待ってから送るより速い）。
 const RECEIVING_END_MISSING_MESSAGE = 'Could not establish connection. Receiving end does not exist.'
 
-const isReceivingEndMissingError = (error: unknown): boolean => {
+export const isReceivingEndMissingError = (error: unknown): boolean => {
   const message = error instanceof Error ? error.message : String(error)
-  return message.includes(RECEIVING_END_MISSING_MESSAGE)
+  return message === RECEIVING_END_MISSING_MESSAGE
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -33,11 +33,8 @@ export const sendMessageUntilReady = async <T>(
       onAttempt?.()
       return await chrome.tabs.sendMessage(tabId, message) as T
     } catch (error) {
-      if (!isReceivingEndMissingError(error)) {
+      if (!isReceivingEndMissingError(error) || Date.now() - startedAt >= timeoutMs) {
         throw error
-      }
-      if (Date.now() - startedAt >= timeoutMs) {
-        throw new Error('X設定画面のコンテンツスクリプトが応答しませんでした', { cause: error })
       }
       await sleep(intervalMs)
     }
