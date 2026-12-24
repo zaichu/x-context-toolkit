@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL } from './xMuteKeywords'
 import {
   fillMuteKeywordForm,
@@ -28,46 +28,27 @@ const renderMuteKeywordForm = (): { input: HTMLInputElement; button: HTMLButtonE
   return { input, button }
 }
 
-describe('isMuteKeywordPage', () => {
-  const originalLocation = window.location
-
-  afterEach(() => {
-    Object.defineProperty(window, 'location', { value: originalLocation, configurable: true, writable: true })
-  })
-
-  const setHref = (href: string) => {
-    Object.defineProperty(window, 'location', { value: { href }, configurable: true, writable: true })
-  }
-
-  it('URLがミュートキーワード設定ページなら true を返す', () => {
-    setHref(ADD_MUTE_KEYWORDS_URL)
-    expect(isMuteKeywordPage()).toBe(true)
-  })
-
-  it('URLがミュートキーワード設定ページでなければ false を返す', () => {
-    setHref(MUTED_KEYWORDS_URL)
-    expect(isMuteKeywordPage()).toBe(false)
-  })
+beforeEach(() => {
+  vi.stubGlobal('location', new URL(ADD_MUTE_KEYWORDS_URL))
 })
 
-describe('isMuteKeywordsListPage', () => {
-  const originalLocation = window.location
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
-  afterEach(() => {
-    Object.defineProperty(window, 'location', { value: originalLocation, configurable: true, writable: true })
-  })
+describe('ミュート設定のURL判定', () => {
+  it('追加画面と一覧画面を区別する', () => {
+    expect(isMuteKeywordPage()).toBe(true)
+    expect(isMuteKeywordsListPage()).toBe(false)
 
-  const setHref = (href: string) => {
-    Object.defineProperty(window, 'location', { value: { href }, configurable: true, writable: true })
-  }
-
-  it('URLがミュートキーワード一覧ページなら true を返す', () => {
-    setHref(MUTED_KEYWORDS_URL)
+    window.location.href = MUTED_KEYWORDS_URL
+    expect(isMuteKeywordPage()).toBe(false)
     expect(isMuteKeywordsListPage()).toBe(true)
   })
 
-  it('URLがミュートキーワード一覧ページでなければ false を返す', () => {
-    setHref(ADD_MUTE_KEYWORDS_URL)
+  it('別の画面のクエリに含まれる設定URLには反応しない', () => {
+    window.location.href = `https://x.com/settings/profile?next=${ADD_MUTE_KEYWORDS_URL}&from=${MUTED_KEYWORDS_URL}`
+    expect(isMuteKeywordPage()).toBe(false)
     expect(isMuteKeywordsListPage()).toBe(false)
   })
 })
@@ -81,6 +62,7 @@ describe('prepareAndFillMuteKeywordForm', () => {
   const ADD_LINK_SELECTOR_TEXT = 'ミュートする単語またはフレーズを追加'
 
   it('追加リンクをクリックしてからフォームへ入力する', async () => {
+    window.location.href = MUTED_KEYWORDS_URL
     document.body.innerHTML = `<a aria-label="${ADD_LINK_SELECTOR_TEXT}" href="/settings/add_muted_keyword">追加</a>`
     const link = document.querySelector('a') as HTMLAnchorElement
     let clicked = false
@@ -89,9 +71,8 @@ describe('prepareAndFillMuteKeywordForm', () => {
       event.preventDefault()
       clicked = true
       // SPA遷移によりフォームが後から出現する様子を再現
-      const { input, button } = renderMuteKeywordForm()
-      void input
-      void button
+      window.location.href = ADD_MUTE_KEYWORDS_URL
+      renderMuteKeywordForm()
     })
 
     vi.useFakeTimers()
@@ -184,86 +165,111 @@ describe('fillMuteKeywordForm', () => {
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
 
-  it('保存後は妥当な成功の兆候（ボタンの再有効化）を検知し次第完了し、固定1000ms待機をしない', async () => {
+  it.each(['画面遷移', '入力欄の差し替え', '入力値の変更'])('保存待ち中の%sでクリックを中止する', async (change) => {
+    const { input, button } = renderMuteKeywordForm()
+    button.disabled = true
+    const onSave = vi.fn()
+    button.addEventListener('click', onSave)
+    input.addEventListener('input', () => {
+      setTimeout(() => {
+        if (change === '画面遷移') window.location.href = 'https://x.com/settings/profile'
+        if (change === '入力欄の差し替え') {
+          const replacement = input.cloneNode() as HTMLInputElement
+          makeVisible(replacement)
+          input.replaceWith(replacement)
+        }
+        if (change === '入力値の変更') input.value = '別の語'
+        button.disabled = false
+      }, 25)
+    })
+
+    vi.useFakeTimers()
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+
+    expect(onSave).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
+  })
+
+  it('入力欄で改行が消えたキーワードを保存しない', async () => {
+    const { button } = renderMuteKeywordForm()
+    const onSave = vi.fn()
+    button.addEventListener('click', onSave)
+
+    vi.useFakeTimers()
+    const result = fillMuteKeywordForm('red\nblue')
+    await vi.runAllTimersAsync()
+
+    expect(onSave).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
+  })
+
+  it('保存ボタンが再び有効になってもフォームにエラーが出たら失敗を返す', async () => {
+    const { button } = renderMuteKeywordForm()
+    button.addEventListener('click', () => {
+      button.disabled = true
+      setTimeout(() => {
+        button.disabled = false
+        button.insertAdjacentHTML('afterend', '<div role="alert">保存エラー</div>')
+      }, 20)
+    })
+
+    vi.useFakeTimers()
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+
+    const response = await result
+    expect(response.success).toBe(false)
+    expect(response.unconfirmed).toBeUndefined()
+  })
+
+  it('保存後に入力欄がエラーになったら失敗を返す', async () => {
+    const { input, button } = renderMuteKeywordForm()
+    button.addEventListener('click', () => input.setAttribute('aria-invalid', 'true'))
+
+    vi.useFakeTimers()
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+
+    const response = await result
+    expect(response.success).toBe(false)
+    expect(response.unconfirmed).toBeUndefined()
+  })
+
+  it('送信が750msかかっても一覧への遷移を待ち、遷移後は速やかに成功を返す', async () => {
+    const { button } = renderMuteKeywordForm()
+    button.insertAdjacentHTML('afterend', '<div role="alert">以前の通知</div>')
+    button.addEventListener('click', () => {
+      button.disabled = true
+      setTimeout(() => { window.location.href = MUTED_KEYWORDS_URL }, 750)
+    })
+
+    vi.useFakeTimers()
+    const onResult = vi.fn()
+    const result = fillMuteKeywordForm('テスト').then(onResult)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(onResult).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(150)
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+    await result
+  })
+
+  it.each(['再有効化', 'フォーム消失', '別の画面への遷移', '変化なし'])('保存後に%sだけなら有限時間で未確認を返す', async (change) => {
     const { input, button } = renderMuteKeywordForm()
     button.addEventListener('click', () => {
       button.disabled = true
-      // 保存リクエストが片付いたことを模す
-      setTimeout(() => { button.disabled = false }, 30)
-    })
-    void input
-
-    vi.useFakeTimers()
-    let resolved = false
-    const resultPromise = fillMuteKeywordForm('テスト').then((r) => { resolved = true; return r })
-
-    // 元実装は入力後500ms・保存後1000msの固定待機だけで1500ms以上かかっていたが、
-    // 新実装は条件待ちのため、それより十分短い時間で完了するはず
-    await vi.advanceTimersByTimeAsync(300)
-    expect(resolved).toBe(true)
-
-    const result = await resultPromise
-    expect(result.success).toBe(true)
-  })
-
-  it('保存後、URLがミュートキーワード追加ページから離れたら即座に完了する（disabledトグルを検知できなくてもよい）', async () => {
-    const { button } = renderMuteKeywordForm()
-    button.addEventListener('click', () => {
-      // disabledはトグルされないが、保存成功後にXがページ遷移するケースを模す
       setTimeout(() => {
-        window.history.pushState({}, '', '/settings/muted_keywords')
+        if (change === '再有効化') button.disabled = false
+        if (change === 'フォーム消失') input.form?.remove()
+        if (change === '別の画面への遷移') window.location.href = 'https://x.com/settings/profile'
       }, 30)
     })
 
     vi.useFakeTimers()
-    let resolved = false
-    const resultPromise = fillMuteKeywordForm('テスト').then((r) => { resolved = true; return r })
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
 
-    // 要素検出の最初のポーリング(約100ms)+クリック後30msの遷移+ポーリング間隔を見込んでも、
-    // フォールバック上限(500ms)より十分早く完了するはず
-    await vi.advanceTimersByTimeAsync(250)
-    expect(resolved).toBe(true)
-
-    const result = await resultPromise
-    expect(result.success).toBe(true)
-  })
-
-  it('保存後、キーワード入力欄がDOMから消えたら即座に完了する（disabledトグルを検知できなくてもよい）', async () => {
-    const { input, button } = renderMuteKeywordForm()
-    button.addEventListener('click', () => {
-      // disabledはトグルされないが、保存成功後にフォームが再描画され入力欄が消えるケースを模す
-      setTimeout(() => { input.remove() }, 30)
-    })
-
-    vi.useFakeTimers()
-    let resolved = false
-    const resultPromise = fillMuteKeywordForm('テスト').then((r) => { resolved = true; return r })
-
-    await vi.advanceTimersByTimeAsync(250)
-    expect(resolved).toBe(true)
-
-    const result = await resultPromise
-    expect(result.success).toBe(true)
-  })
-
-  it('【仮説再現】保存後に成功の兆候(disabled再有効化・URL遷移・フォーム消失)を何も検知できない実機ケースでは、短い猶予で「保存未確認」として完了する', async () => {
-    const { button } = renderMuteKeywordForm()
-    // 実機のXでは保存クリックしてもbutton.disabledがトグルされないケースがあり、
-    // その場合sawSubmittingが立たず、waitForSaveToSettleは兆候を一切検知できない。
-    // URL遷移もフォーム消失も起きない状態を再現する。
-    void button
-
-    vi.useFakeTimers()
-    let resolved = false
-    const resultPromise = fillMuteKeywordForm('テスト').then((r) => { resolved = true; return r })
-
-    // 兆候を検知できない場合でも、3秒ではなく十分短い猶予（900ms未満）で完了すべき
-    await vi.advanceTimersByTimeAsync(900)
-    expect(resolved).toBe(true)
-
-    const result = await resultPromise
-    // 暗黙に成功扱いせず、フォーム処理の失敗とは区別して「未確認」を返す
-    expect(result).toMatchObject({ success: false, unconfirmed: true })
+    await expect(result).resolves.toMatchObject({ success: false, unconfirmed: true })
   })
 
   it('保存ボタンが見つからない場合はsuccess:falseで解決する', async () => {

@@ -1,4 +1,5 @@
 import {
+  isReceivingEndMissingError,
   openBackgroundTab,
   sendMessageUntilReady,
   closeBackgroundTab,
@@ -28,36 +29,30 @@ const requestFillMuteKeyword = async (
   action: 'fillMuteKeyword' | 'prepareAndFillMuteKeyword',
   keyword: string,
   marks: TimingMarks,
-): Promise<FillMuteKeywordResponse> => {
-  const result = await withTimeout(
-    sendMessageUntilReady<FillMuteKeywordResponse>(
-      tabId,
-      { action, keyword },
-      {
-        intervalMs: CONNECT_INTERVAL_MS,
-        timeoutMs: CONNECT_TIMEOUT_MS,
-        // 成功した（=受信先未準備エラーにならなかった）試行の直前時刻を、
-        // コンテンツスクリプトが応答可能になった目安として記録する
-        onAttempt: () => { marks.contentReady = performance.now() },
-      },
-    ),
-    RESPONSE_TIMEOUT_MS,
-    'X設定画面からの応答がタイムアウトしました',
+): Promise<FillMuteKeywordResponse | null> => {
+  const request = sendMessageUntilReady<FillMuteKeywordResponse | null | undefined>(
+    tabId,
+    { action, keyword },
+    {
+      intervalMs: CONNECT_INTERVAL_MS,
+      timeoutMs: CONNECT_TIMEOUT_MS,
+      onAttempt: () => { marks.contentReady = performance.now() },
+    },
   )
-  marks.responded = performance.now()
-  return result
+  try {
+    const result = await withTimeout(request, RESPONSE_TIMEOUT_MS, 'X設定画面からの応答がタイムアウトしました')
+    marks.responded = performance.now()
+    if (result) return result
+  } catch (error) {
+    // 応答の切断やタイムアウトでは、すでに保存された可能性がある。
+    if (isReceivingEndMissingError(error)) return null
+    console.error('X設定画面からの応答エラー:', error)
+  }
+  return { success: false, unconfirmed: true }
 }
 
-// 送信済みメッセージへの応答が期限までに返らなかったことを示す。
-// コンテンツスクリプト側で処理が継続している可能性があり、未送達を示す送信エラーと区別する
-class ResponseTimeoutError extends Error {}
-
-type ReuseResult =
-  | { handled: true; response: FillMuteKeywordResponse | undefined }
-  | { handled: false }
-
 // 二重登録を避けるため、既存タブで保存に進んでいないと分かる場合だけ一時タブに切り替える。
-const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise<ReuseResult> => {
+const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise<FillMuteKeywordResponse | null> => {
   let existing: { tabId: number; kind: ExistingTabKind } | null
   try {
     existing = await findExistingTab<ExistingTabKind>([
@@ -65,29 +60,20 @@ const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise
       { kind: 'muted_keywords', url: MUTED_KEYWORDS_URL },
     ])
   } catch {
-    return { handled: false }
+    return null
   }
-  if (!existing) return { handled: false }
+  if (!existing) return null
 
   marks.tabCreated = performance.now()
   const action = existing.kind === 'add_muted_keyword' ? 'fillMuteKeyword' : 'prepareAndFillMuteKeyword'
-
-  try {
-    const response = await requestFillMuteKeyword(existing.tabId, action, keyword, marks)
-    if (response?.success === false && response.inputOccupied) return { handled: false }
-    return { handled: true, response }
-  } catch (error) {
-    // 応答待ち超過はメッセージが届いた可能性があり、フォーム処理が継続しているかもしれない。
-    // 二重登録を避けるため新規タブへの再送はせず、応答なしの未確認として扱う
-    if (error instanceof ResponseTimeoutError) return { handled: true, response: undefined }
-    // 未送達（受信不能・送信エラー）と確定できる場合のみ、新規タブ方式へフォールバックする
-    return { handled: false }
-  }
+  const response = await requestFillMuteKeyword(existing.tabId, action, keyword, marks)
+  if (response?.success === false && response.inputOccupied) return null
+  return response
 }
 
 // ミュートキーワードを追加する関数
 // 同時実行の直列化は呼び出し元（Service WorkerのmuteQueue）が担う前提で、ここでは持たない。
-export const addMuteKeywordToX = async (keyword: string): Promise<boolean> => {
+export const addMuteKeywordToX = async (keyword: string): Promise<FillMuteKeywordResponse> => {
   let tabId: number | null = null
   const t0 = performance.now()
   const marks: TimingMarks = {}
@@ -98,12 +84,9 @@ export const addMuteKeywordToX = async (keyword: string): Promise<boolean> => {
     const trimmedKeyword = keyword.trim()
     if (!trimmedKeyword) throw new Error('キーワードが空です')
 
-    const reuseResult = await tryReuseExistingTab(trimmedKeyword, marks)
-    let response: FillMuteKeywordResponse | undefined
-    if (reuseResult.handled) {
-      reusedTab = true
-      response = reuseResult.response
-    } else {
+    let response = await tryReuseExistingTab(trimmedKeyword, marks)
+    reusedTab = response !== null
+    if (response === null) {
       // フォーカスを奪わない非アクティブな一時タブでX公式設定画面を開く
       tabId = await openBackgroundTab(ADD_MUTE_KEYWORDS_URL)
       marks.tabCreated = performance.now()
@@ -113,14 +96,11 @@ export const addMuteKeywordToX = async (keyword: string): Promise<boolean> => {
 
     if (response?.success) {
       console.log(`ミュートキーワード「${keyword}」を追加しました`)
-      return true
     }
-    // 既存タブ側で失敗・未確認となった場合も二重登録を避けるため、ここでは新規タブへ再試行しない
-    throw new Error(fillFailureMessage(response))
-
+    return response ?? { success: false }
   } catch (error) {
     console.error('ミュートキーワード追加エラー:', error)
-    return false
+    return { success: false }
   } finally {
     logSaveTimings(t0, marks, contentTimings, reusedTab)
     if (tabId !== null) await closeBackgroundTab(tabId)
@@ -154,16 +134,9 @@ const logSaveTimings = (
   )
 }
 
-// 送信後の応答・フォーム処理・保存兆候のどこで確認を失ったかを文言で区別する
-const fillFailureMessage = (response: FillMuteKeywordResponse | undefined): string => {
-  if (response === undefined) return '応答を確認できませんでした'
-  if (response.unconfirmed) return '保存を確認できませんでした'
-  return 'キーワードの入力に失敗しました'
-}
-
 const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> =>
   new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new ResponseTimeoutError(message)), timeoutMs)
+    const timeout = setTimeout(() => reject(new Error(message)), timeoutMs)
     promise.then(
       (value) => { clearTimeout(timeout); resolve(value) },
       (error) => { clearTimeout(timeout); reject(error) },

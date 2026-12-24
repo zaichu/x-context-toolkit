@@ -2,6 +2,8 @@
 // Popupはenqueueの受付（検証・キュー投入）のみを待ち、X側への保存完了は待たない。
 // 実処理はService Worker内で直列に進み、Popupが閉じても継続する。
 
+import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
+
 export const MAX_KEYWORD_LENGTH = 100
 export const NOTIFICATION_KEYWORD_MAX_LENGTH = 40
 
@@ -12,8 +14,8 @@ export interface EnqueueResult {
 }
 
 export interface MuteQueueDeps {
-  addMuteKeywordToX: (keyword: string) => Promise<boolean>
-  notifyFailure: (keyword: string) => Promise<void>
+  addMuteKeywordToX: (keyword: string) => Promise<FillMuteKeywordResponse>
+  notifyFailure: (keyword: string, unconfirmed: boolean) => Promise<void>
 }
 
 export interface MuteQueue {
@@ -59,13 +61,16 @@ export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
     processing = true
 
     const run = async (): Promise<void> => {
+      let unconfirmed = false
       try {
-        if (await deps.addMuteKeywordToX(keyword)) return
+        const result = await deps.addMuteKeywordToX(keyword)
+        if (result.success) return
+        unconfirmed = result.unconfirmed === true
       } catch {
-        // 同期例外・rejectによる失敗もfalse返却と同じく通知へ進む
+        // 同期例外・rejectも失敗として通知する
       }
       // 通知自体の失敗ではキューを止めない
-      await deps.notifyFailure(keyword).catch(() => {})
+      await deps.notifyFailure(keyword, unconfirmed).catch(() => {})
     }
 
     void run().finally(() => {

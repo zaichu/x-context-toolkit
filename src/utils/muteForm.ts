@@ -11,12 +11,12 @@ import type { FillMuteKeywordResponse } from './xMuteKeywords'
 
 // 現在のページがミュートキーワード設定ページかチェック
 export const isMuteKeywordPage = (): boolean => {
-  return window.location.href.includes(ADD_MUTE_KEYWORDS_URL)
+  return window.location.origin + window.location.pathname === ADD_MUTE_KEYWORDS_URL
 }
 
 // 現在のページがミュートキーワード一覧ページかチェック
 export const isMuteKeywordsListPage = (): boolean => {
-  return window.location.href.includes(MUTED_KEYWORDS_URL)
+  return window.location.origin + window.location.pathname === MUTED_KEYWORDS_URL
 }
 
 // ミュートキーワード一覧ページにある追加リンク
@@ -80,12 +80,15 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
       throw new Error('追加ボタンが見つかりません')
     }
 
-    // ボタンをクリック
+    if (!isMuteKeywordPage() || findKeywordInput() !== inputField || inputField.value !== keyword) {
+      return { success: false }
+    }
+
+    const previousAlert = getFormAlert(inputField)
     addButton.click()
     const tSaveClicked = performance.now()
 
-    // 通信をキャンセルせず、妥当な成功の兆候（URL遷移・フォーム消失・ボタンの再有効化や消失）を有限時間待つ
-    const settled = await waitForSaveToSettle(addButton, inputField)
+    const saved = await waitForSaveToSettle(inputField, previousAlert)
     const tSettled = performance.now()
 
     const timings = {
@@ -93,11 +96,8 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
       saveClickedMs: tSaveClicked - tInputFound,
       settledMs: tSettled - tSaveClicked,
     }
-    if (!settled) {
-      // 兆候を検知できなくても保存リクエスト自体は送られている可能性がある。
-      // 成功とは断定できないため、フォーム処理の失敗とは区別して「未確認」として返す
-      return { success: false, unconfirmed: true, timings }
-    }
+    if (saved === false) return { success: false, timings }
+    if (!saved) return { success: false, unconfirmed: true, timings }
 
     console.log(`ミュートキーワード「${keyword}」を入力しました`)
     return { success: true, timings }
@@ -214,51 +214,31 @@ const waitForAddButtonEnabled = async (): Promise<HTMLButtonElement | null> => {
   return button ?? null
 }
 
-// 兆候を何も検知できなかった場合の安全待機の上限。
-// Xのミュートキーワード保存はXHR/fetchによる単純な書き込みで、通常のネットワークでは
-// 数百ms（目安300ms前後）で応答が返る。その2倍弱にあたる500msあれば大半のケースを
-// カバーでき、かつ以前の3,000ms固定待機に比べて大幅に短い。
-// この待機はあくまで保存リクエストの完了を待つための猶予であり、タブは
-// waitForSaveToSettleの解決後にのみ閉じるため、猶予中にリクエストがキャンセルされることはない。
+const getFormAlert = (input: HTMLInputElement) => {
+  const container = input.form ?? input.closest(SELECTORS.container)
+  return container?.querySelector('[role="alert"]')?.textContent?.trim()
+}
 
-// 保存クリック後、通信をキャンセルせず、妥当な成功の兆候を有限時間待つ。
-// 次のいずれかを検知でき次第、trueで即座に完了する:
-//   1. URLがミュートキーワード追加ページから離れた（保存後の画面遷移）
-//   2. キーワード入力欄がDOMから消えた（フォームの再描画・破棄）
-//   3. 保存ボタンがdisabledを経て再度有効化された、またはDOMから消えた
-// どれも観測できない場合はSAVE_SETTLE_FALLBACK_TIMEOUT_MSで打ち切りfalseを返す（永久待機にはしない）。
-const waitForSaveToSettle = async (
-  button: HTMLButtonElement,
-  input: HTMLInputElement,
-  timeoutMs = SAVE_SETTLE_FALLBACK_TIMEOUT_MS,
-): Promise<boolean> => {
-  const startUrl = window.location.href
-  let sawSubmitting = false
-
-  // URL変更のようにMutationObserverでは拾えない変化もあるため、バックストップpoll(50ms)を維持する
-  const detected = await waitForCondition<true>(
+const waitForSaveToSettle = (input: HTMLInputElement, previousAlert: string | undefined) =>
+  waitForCondition<boolean | null>(
     () => {
-      const buttonInDom = button.isConnected
-      const disabledNow = buttonInDom && button.disabled
-      if (disabledNow) sawSubmitting = true
+      if (isMuteKeywordsListPage()) return true
+      if (!isMuteKeywordPage()) return null
 
-      const navigatedAway = window.location.href !== startUrl
-      const formGone = !input.isConnected
-      const buttonSettled = !buttonInDom || (sawSubmitting && !disabledNow)
-
-      return navigatedAway || formGone || buttonSettled ? true : undefined
+      const alert = getFormAlert(input)
+      if (input.getAttribute('aria-invalid') === 'true' || (alert && alert !== previousAlert)) return false
+      return undefined
     },
     {
-      timeoutMs,
+      timeoutMs: SAVE_SETTLE_FALLBACK_TIMEOUT_MS,
       pollIntervalMs: 50,
       observeTarget: document,
       observeOptions: {
         childList: true,
         subtree: true,
+        characterData: true,
         attributes: true,
-        attributeFilter: ['disabled', 'aria-disabled'],
+        attributeFilter: ['aria-invalid', 'role'],
       },
     },
   )
-  return detected === true
-}

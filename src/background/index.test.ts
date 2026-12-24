@@ -101,7 +101,7 @@ describe('background/index', () => {
 
   it('キュー投入後の保存成功時は通知を出さない（静かに完了）', async () => {
     const { messageListeners, notificationsCreate } = setupChrome()
-    addMuteKeywordToXMock.mockResolvedValue(true)
+    addMuteKeywordToXMock.mockResolvedValue({ success: true })
     await import('./index')
 
     const [listener] = messageListeners
@@ -113,7 +113,7 @@ describe('background/index', () => {
 
   it('キュー投入後の保存失敗時は40文字に省略した通知を出す', async () => {
     const { messageListeners, notificationsCreate } = setupChrome()
-    addMuteKeywordToXMock.mockResolvedValue(false)
+    addMuteKeywordToXMock.mockResolvedValue({ success: false })
     await import('./index')
 
     const longKeyword = 'あ'.repeat(60)
@@ -153,9 +153,23 @@ describe('background/index', () => {
     expect(addMuteKeywordToXMock).not.toHaveBeenCalled()
   })
 
+  it('右クリックで保存を確認できない場合は失敗と区別して通知する', async () => {
+    const { contextMenuListeners, notificationsCreate } = setupChrome()
+    addMuteKeywordToXMock.mockResolvedValue({ success: false, unconfirmed: true })
+    await import('./index')
+
+    await contextMenuListeners[0]({ menuItemId: 'add-mute-keyword', selectionText: 'テスト' })
+    await flushMicrotasks()
+
+    expect(notificationsCreate).toHaveBeenCalledOnce()
+    const { message } = notificationsCreate.mock.calls[0][0]
+    expect(message).toContain('テスト')
+    expect(message).toContain('保存を確認')
+  })
+
   it('右クリックで保存に失敗した場合は失敗通知を出す', async () => {
     const { contextMenuListeners, notificationsCreate } = setupChrome()
-    addMuteKeywordToXMock.mockResolvedValue(false)
+    addMuteKeywordToXMock.mockResolvedValue({ success: false })
     await import('./index')
 
     const [onClicked] = contextMenuListeners

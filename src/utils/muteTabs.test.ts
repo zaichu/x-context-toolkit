@@ -36,7 +36,7 @@ describe('addMuteKeywordToX', () => {
 
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
     expect(sendMessage).toHaveBeenCalledWith(TAB_ID, { action: 'fillMuteKeyword', keyword: 'テスト' })
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
   })
 
   it('成功時は一時タブを閉じる', async () => {
@@ -46,7 +46,7 @@ describe('addMuteKeywordToX', () => {
     const result = await addMuteKeywordToX('テスト')
 
     expect(remove).toHaveBeenCalledWith(TAB_ID)
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
   })
 
   it('失敗時も一時タブを閉じる', async () => {
@@ -57,7 +57,7 @@ describe('addMuteKeywordToX', () => {
     const result = await addMuteKeywordToX('テスト')
 
     expect(remove).toHaveBeenCalledWith(TAB_ID)
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
 
     consoleErrorSpy.mockRestore()
   })
@@ -75,10 +75,10 @@ describe('addMuteKeywordToX', () => {
     const result = await resultPromise
 
     expect(sendMessage).toHaveBeenCalledTimes(3)
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
   })
 
-  it('受信先未準備エラー以外は再試行せず即座に失敗し、一時タブを閉じる', async () => {
+  it('受信先未準備エラー以外は再試行せず未確認を返して一時タブを閉じる', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const sendMessage = vi.fn().mockRejectedValue(new Error('拡張機能のコンテキストが無効です'))
     const { remove } = stubChrome({ sendMessage })
@@ -87,12 +87,12 @@ describe('addMuteKeywordToX', () => {
 
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(remove).toHaveBeenCalledWith(TAB_ID)
-    expect(result).toBe(false)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
 
     consoleErrorSpy.mockRestore()
   })
 
-  it('コンテンツスクリプトがいつまでも準備できなくても一時タブを閉じ、falseで解決する（永久に「追加中」にならない）', async () => {
+  it('コンテンツスクリプトがいつまでも準備できなくても一時タブを閉じ、失敗を返す（永久に「追加中」にならない）', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const sendMessage = vi.fn().mockRejectedValue(RECEIVING_END_MISSING)
     const { remove } = stubChrome({ sendMessage })
@@ -103,12 +103,12 @@ describe('addMuteKeywordToX', () => {
     const result = await resultPromise
 
     expect(remove).toHaveBeenCalledWith(TAB_ID)
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
 
     consoleErrorSpy.mockRestore()
   })
 
-  it('コンテンツスクリプトの応答がいつまでも返らなくても一時タブを閉じ、falseで解決する（永久に「追加中」にならない）', async () => {
+  it('コンテンツスクリプトの応答がいつまでも返らなくても一時タブを閉じ、未確認を返す（永久に「追加中」にならない）', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     // sendMessageが永久に解決しないケース（コンテンツスクリプトが応答しない）を再現
     const sendMessage = vi.fn().mockReturnValue(new Promise(() => {}))
@@ -120,7 +120,7 @@ describe('addMuteKeywordToX', () => {
     const result = await resultPromise
 
     expect(remove).toHaveBeenCalledWith(TAB_ID)
-    expect(result).toBe(false)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
 
     consoleErrorSpy.mockRestore()
   })
@@ -136,7 +136,7 @@ describe('addMuteKeywordToX', () => {
     await vi.runAllTimersAsync()
     const result = await resultPromise
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).toHaveBeenCalledTimes(1)
     expect(remove).toHaveBeenCalledWith(TAB_ID)
   })
@@ -151,7 +151,7 @@ describe('addMuteKeywordToX', () => {
     await vi.runAllTimersAsync()
     const result = await resultPromise
 
-    expect(result).toBe(false)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
     expect(create).toHaveBeenCalledTimes(1)
     expect(sendMessage).toHaveBeenCalledTimes(1)
 
@@ -170,8 +170,8 @@ describe('addMuteKeywordToX', () => {
       addMuteKeywordToX('キーワードB'),
     ])
 
-    expect(resultA).toBe(true)
-    expect(resultB).toBe(true)
+    expect(resultA).toMatchObject({ success: true })
+    expect(resultB).toMatchObject({ success: true })
     expect(create).toHaveBeenCalledTimes(2)
     // それぞれ自分が作成したタブIDに対してのみ送信・クローズしており、取り違えがない
     expect(sendMessage).toHaveBeenCalledWith(300, { action: 'fillMuteKeyword', keyword: 'キーワードA' })
@@ -211,7 +211,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledWith(900, { action: 'fillMuteKeyword', keyword: 'テスト' })
     expect(remove).not.toHaveBeenCalled()
@@ -227,7 +227,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledWith(901, { action: 'prepareAndFillMuteKeyword', keyword: 'テスト' })
     expect(remove).not.toHaveBeenCalled()
@@ -257,7 +257,7 @@ describe('addMuteKeywordToX', () => {
       .mockResolvedValueOnce({ success: true })
     const { create, remove } = stubChrome({ sendMessage, query })
 
-    await expect(addMuteKeywordToX('テスト')).resolves.toBe(true)
+    await expect(addMuteKeywordToX('テスト')).resolves.toMatchObject({ success: true })
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(sendMessage).toHaveBeenNthCalledWith(1, 900, { action, keyword: 'テスト' })
@@ -277,7 +277,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
     expect(create).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledTimes(1)
@@ -300,7 +300,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(false)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
     expect(create).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledTimes(1)
@@ -308,26 +308,55 @@ describe('addMuteKeywordToX', () => {
     consoleErrorSpy.mockRestore()
   })
 
-  it('既存タブへのメッセージ送信自体が失敗（受信不能）した場合は新規タブ方式へフォールバックする', async () => {
+  it.each([
+    'A listener indicated an asynchronous response by returning true, but the message channel closed before a response was received',
+    '拡張機能のコンテキストが無効です',
+  ])('既存タブで送達の可能性が残る場合は再送せず保存未確認にする（%s）', async (message) => {
+    const query = vi.fn().mockResolvedValue([{ id: 900 }])
+    const sendMessage = vi.fn().mockRejectedValueOnce(new Error(message)).mockResolvedValue({ success: true })
+    const { create, remove } = stubChrome({ sendMessage, query })
+
+    const result = await addMuteKeywordToX('テスト')
+
+    expect(sendMessage).toHaveBeenCalledOnce()
+    expect(create).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
+  })
+
+  it.each([undefined, null])('既存タブの応答が%sなら再送せず保存未確認にする', async (response) => {
+    const query = vi.fn().mockResolvedValue([{ id: 900 }])
+    const sendMessage = vi.fn().mockResolvedValue(response)
+    const { create } = stubChrome({ sendMessage, query })
+
+    await expect(addMuteKeywordToX('テスト')).resolves.toMatchObject({ success: false, unconfirmed: true })
+    expect(create).not.toHaveBeenCalled()
+    expect(sendMessage).toHaveBeenCalledOnce()
+  })
+
+  it('既存タブの受信先が準備されないまま期限を迎えたら一時タブで送信する', async () => {
+    vi.useFakeTimers()
     const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {
       if (url === ADD_MUTE_KEYWORDS_URL) return [{ id: 900 }]
       return []
     })
     const sendMessage = vi.fn().mockImplementation(async (tabId: number) => {
-      if (tabId === 900) throw new Error('拡張機能のコンテキストが無効です')
+      if (tabId === 900) throw RECEIVING_END_MISSING
       return { success: true }
     })
     const { create, remove } = stubChrome({ sendMessage, query })
 
-    const result = await addMuteKeywordToX('テスト')
+    const request = addMuteKeywordToX('テスト')
+    await vi.runAllTimersAsync()
+    const result = await request
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
     expect(sendMessage).toHaveBeenCalledWith(TAB_ID, { action: 'fillMuteKeyword', keyword: 'テスト' })
     expect(remove).toHaveBeenCalledWith(TAB_ID)
   })
 
-  it('既存タブからの応答がタイムアウトした場合は新規タブへ再送せず、未確認としてfalseで解決する', async () => {
+  it('既存タブからの応答がタイムアウトした場合は新規タブへ再送せず、未確認を返す', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {
       if (url === ADD_MUTE_KEYWORDS_URL) return [{ id: 900 }]
@@ -343,7 +372,7 @@ describe('addMuteKeywordToX', () => {
     await vi.runAllTimersAsync()
     const result = await resultPromise
 
-    expect(result).toBe(false)
+    expect(result).toMatchObject({ success: false, unconfirmed: true })
     expect(sendMessage).toHaveBeenCalledTimes(1)
     expect(create).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
@@ -358,7 +387,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
   })
 
@@ -383,14 +412,14 @@ describe('addMuteKeywordToX', () => {
     consoleInfoSpy.mockRestore()
   })
 
-  it('空文字はタブを作らずfalseで解決する', async () => {
+  it('空文字はタブを作らず失敗を返す', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const sendMessage = vi.fn().mockResolvedValue({ success: true })
     const { create, remove } = stubChrome({ sendMessage })
 
     const result = await addMuteKeywordToX('   ')
 
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
     expect(create).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
     expect(sendMessage).not.toHaveBeenCalled()
@@ -398,7 +427,7 @@ describe('addMuteKeywordToX', () => {
     consoleErrorSpy.mockRestore()
   })
 
-  it('一時タブの作成に失敗（id未定義）した場合はfalseで解決し閉じない', async () => {
+  it('一時タブの作成に失敗（id未定義）した場合は失敗を返し閉じない', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const create = vi.fn().mockResolvedValue({})
     const sendMessage = vi.fn().mockResolvedValue({ success: true })
@@ -408,14 +437,14 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
     expect(sendMessage).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
 
     consoleErrorSpy.mockRestore()
   })
 
-  it('一時タブの作成自体が失敗した場合はfalseで解決する', async () => {
+  it('一時タブの作成自体が失敗した場合は失敗を返す', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const create = vi.fn().mockRejectedValue(new Error('タブを作成できません'))
     const sendMessage = vi.fn().mockResolvedValue({ success: true })
@@ -425,7 +454,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(false)
+    expect(result).toEqual({ success: false })
     expect(sendMessage).not.toHaveBeenCalled()
     expect(remove).not.toHaveBeenCalled()
 
@@ -439,7 +468,7 @@ describe('addMuteKeywordToX', () => {
 
     const result = await addMuteKeywordToX('テスト')
 
-    expect(result).toBe(true)
+    expect(result).toMatchObject({ success: true })
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
   })
 })

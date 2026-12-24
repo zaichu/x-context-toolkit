@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
 import { createMuteQueue, truncateForNotification, validateMuteKeyword } from './muteQueue'
 
 // 解決タイミングを外側から制御できるdeferred
@@ -42,7 +43,7 @@ describe('truncateForNotification', () => {
 
 describe('createMuteQueue', () => {
   it('受付時点ではaddMuteKeywordToXの完了を待たずaccepted:trueを返す', async () => {
-    const deferred = createDeferred<boolean>()
+    const deferred = createDeferred<FillMuteKeywordResponse>()
     const addMuteKeywordToX = vi.fn().mockReturnValue(deferred.promise)
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
@@ -55,7 +56,7 @@ describe('createMuteQueue', () => {
     await flushMicrotasks()
     expect(addMuteKeywordToX).toHaveBeenCalledWith('テスト')
 
-    deferred.resolve(true)
+    deferred.resolve({ success: true })
     await flushMicrotasks()
   })
 
@@ -86,8 +87,8 @@ describe('createMuteQueue', () => {
     const order: string[] = []
     let active = 0
     let maxActive = 0
-    const deferredA = createDeferred<boolean>()
-    const deferredB = createDeferred<boolean>()
+    const deferredA = createDeferred<FillMuteKeywordResponse>()
+    const deferredB = createDeferred<FillMuteKeywordResponse>()
     const addMuteKeywordToX = vi.fn().mockImplementation(async (keyword: string) => {
       active++
       maxActive = Math.max(maxActive, active)
@@ -107,18 +108,18 @@ describe('createMuteQueue', () => {
     await flushMicrotasks()
     expect(order).toEqual(['A'])
 
-    deferredA.resolve(true)
+    deferredA.resolve({ success: true })
     await flushMicrotasks()
 
     expect(order).toEqual(['A', 'B'])
     expect(maxActive).toBe(1)
 
-    deferredB.resolve(true)
+    deferredB.resolve({ success: true })
     await flushMicrotasks()
   })
 
   it('同じキーワードがキュー中・処理中の間は重複enqueueせずdeduplicated:trueを返す', async () => {
-    const deferred = createDeferred<boolean>()
+    const deferred = createDeferred<FillMuteKeywordResponse>()
     const addMuteKeywordToX = vi.fn().mockReturnValue(deferred.promise)
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
@@ -132,12 +133,12 @@ describe('createMuteQueue', () => {
     await flushMicrotasks()
     expect(addMuteKeywordToX).toHaveBeenCalledTimes(1)
 
-    deferred.resolve(true)
+    deferred.resolve({ success: true })
     await flushMicrotasks()
   })
 
   it('完了後は同じキーワードを再度追加できる', async () => {
-    const addMuteKeywordToX = vi.fn().mockResolvedValue(true)
+    const addMuteKeywordToX = vi.fn().mockResolvedValue({ success: true })
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
 
@@ -152,7 +153,7 @@ describe('createMuteQueue', () => {
   })
 
   it('成功時は通知しない', async () => {
-    const addMuteKeywordToX = vi.fn().mockResolvedValue(true)
+    const addMuteKeywordToX = vi.fn().mockResolvedValue({ success: true })
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
 
@@ -163,18 +164,18 @@ describe('createMuteQueue', () => {
   })
 
   it('失敗時のみ失敗を通知する', async () => {
-    const addMuteKeywordToX = vi.fn().mockResolvedValue(false)
+    const addMuteKeywordToX = vi.fn().mockResolvedValue({ success: false })
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
 
     queue.enqueue('失敗キーワード')
     await flushMicrotasks()
 
-    expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード')
+    expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード', false)
   })
 
   it('呼び出し元がPromiseを待たなくても、キュー内の処理は継続する（Popupが閉じても続く設計）', async () => {
-    const addMuteKeywordToX = vi.fn().mockResolvedValue(true)
+    const addMuteKeywordToX = vi.fn().mockResolvedValue({ success: true })
     const notifyFailure = vi.fn().mockResolvedValue(undefined)
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
 
@@ -194,7 +195,7 @@ describe('createMuteQueue', () => {
 
     queue.enqueue('失敗キーワード')
     await vi.waitFor(() => {
-      expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード')
+      expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード', false)
     })
   })
 
@@ -207,14 +208,14 @@ describe('createMuteQueue', () => {
 
     queue.enqueue('同期失敗キーワード')
     await vi.waitFor(() => {
-      expect(notifyFailure).toHaveBeenCalledWith('同期失敗キーワード')
+      expect(notifyFailure).toHaveBeenCalledWith('同期失敗キーワード', false)
     })
   })
 
   it('通知自体が失敗してもキューを止めず次のキーワードを処理する', async () => {
     const addMuteKeywordToX = vi.fn().mockImplementation(async (keyword: string) => {
       if (keyword === 'A失敗') throw new Error('保存に失敗')
-      return true
+      return { success: true }
     })
     const notifyFailure = vi.fn().mockRejectedValue(new Error('通知に失敗'))
     const queue = createMuteQueue({ addMuteKeywordToX, notifyFailure })
@@ -225,6 +226,6 @@ describe('createMuteQueue', () => {
     await vi.waitFor(() => {
       expect(addMuteKeywordToX).toHaveBeenCalledWith('B成功')
     })
-    expect(notifyFailure).toHaveBeenCalledWith('A失敗')
+    expect(notifyFailure).toHaveBeenCalledWith('A失敗', false)
   })
 })

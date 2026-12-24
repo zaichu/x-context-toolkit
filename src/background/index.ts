@@ -7,8 +7,9 @@ import { createMuteQueue, truncateForNotification } from './muteQueue'
 // Popupが閉じてonMessageの応答が済んだ後も、処理チェーンはService Worker内で継続する。
 const muteQueue = createMuteQueue({
   addMuteKeywordToX,
-  notifyFailure: async (keyword) => {
-    await notifyFailure(`「${truncateForNotification(keyword)}」の追加に失敗しました`)
+  notifyFailure: async (keyword, unconfirmed) => {
+    const message = unconfirmed ? '保存を確認できませんでした' : '追加に失敗しました'
+    await notifyFailure(`「${truncateForNotification(keyword)}」の${message}`)
   },
 })
 
