@@ -4,7 +4,6 @@
   "version": "1.0.18",
   "description": "テキスト選択からのミュートキーワード追加と、各ポストの🚫ボタンによる投稿者ブロックを、画面遷移なしで行えるChrome拡張機能",
   "permissions": [
-    "tabs",
     "contextMenus",
     "notifications"
   ],
