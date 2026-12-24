@@ -15,10 +15,9 @@ let lastUrl = typeof location !== 'undefined' ? location.href : ''
 let urlObserverInstalled = false
 
 export const startTweetObserver = (): void => {
-  if (typeof document === 'undefined' || !document.body) {
+  if (tweetObserver || typeof document === 'undefined' || !document.body) {
     return
   }
-  tweetObserver?.disconnect()
   tweetObserver = observeTweetArticles(document.body)
 }
 

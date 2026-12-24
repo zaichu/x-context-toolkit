@@ -1,3 +1,6 @@
+import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   extractTweetAuthorUsername,
@@ -141,6 +144,32 @@ describe('insertBlockButton / hasBlockButton', () => {
     expect(button.compareDocumentPosition(grokButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
+  it('挿入後もReactがGrok枠を外して再表示できる', () => {
+    const article = document.createElement('article')
+    document.body.appendChild(article)
+    const onUncaughtError = vi.fn()
+    const root = createRoot(article, { onUncaughtError })
+    const render = (showGrok: boolean) => flushSync(() => root.render(
+      createElement('header', null,
+        showGrok && createElement('div', null, createElement('button', { 'aria-label': 'Grok' })),
+        createElement('button', { 'data-testid': 'caret' }),
+      ),
+    ))
+    try {
+      render(true)
+      const caret = article.querySelector('[data-testid="caret"]')!
+      expect(insertBlockButton(article)).not.toBeNull()
+      render(false)
+      expect(onUncaughtError).not.toHaveBeenCalled()
+      expect(article.contains(caret)).toBe(true)
+      render(true)
+      expect(article.querySelector('[aria-label="Grok"]')).not.toBeNull()
+      expect(article.contains(caret)).toBe(true)
+    } finally {
+      root.unmount()
+    }
+  })
+
   it('Grok領域がまだ生成されていない場合は下部アクション列へフォールバックしない', () => {
     const article = buildTweetArticle('testuser')
     article.querySelector('.tweet-header-actions')?.remove()
@@ -234,6 +263,27 @@ describe('observeTweetArticles', () => {
     })
 
     observer.disconnect()
+  })
+
+  it('一括追加も投稿内の複数の更新も各投稿を1回だけ調べ、ボタン追加を再処理しない', async () => {
+    const observer = observeTweetArticles()
+    const articles = [buildTweetArticle('user1'), buildTweetArticle('user2')]
+    const searches = articles.map((article) => vi.spyOn(article, 'querySelector'))
+    try {
+      document.body.append(...articles)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      for (const [i, article] of articles.entries()) {
+        const button = article.getElementsByClassName('block-button')[0]
+        expect.soft(searches[i].mock.calls.filter(([selector]) => button.matches(selector))).toHaveLength(1)
+        searches[i].mockClear()
+        for (let j = 0; j < 5; j++) article.appendChild(document.createElement('span'))
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      for (const search of searches) expect(search).toHaveBeenCalledOnce()
+    } finally {
+      observer.disconnect()
+      vi.restoreAllMocks()
+    }
   })
 
   it('article追加後にGrok領域が遅延生成されてもボタンを挿入する', async () => {
@@ -373,6 +423,23 @@ describe('ブロックボタンのクリック挙動', () => {
 
     await vi.waitFor(() => expect(button.textContent).toBe('✅'))
     expect(confirmedBeforePaint).toBe(true)
+  })
+
+  it('公式メニューが40ms遅れても一度だけ確定する', async () => {
+    vi.useFakeTimers()
+    const sendMessage = stubSendMessage()
+    const article = buildTweetArticle('testuser')
+    document.body.appendChild(article)
+    const confirm = vi.fn()
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
+      setTimeout(() => {
+        appendGlobalMenuAndConfirm('testuser').confirmButton.addEventListener('click', confirm)
+      }, 40)
+    })
+    insertBlockButton(article)!.click()
+    await vi.runAllTimersAsync()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   it('確認ボタンがメニュー押下より遅れて出現しても待って押す', async () => {
