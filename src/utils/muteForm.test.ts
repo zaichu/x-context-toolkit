@@ -244,14 +244,17 @@ describe('fillMuteKeywordForm', () => {
       setTimeout(() => { window.location.href = MUTED_KEYWORDS_URL }, 750)
     })
 
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
     vi.useFakeTimers()
     const onResult = vi.fn()
-    const result = fillMuteKeywordForm('テスト').then(onResult)
+    const result = fillMuteKeywordForm('ひみつのキーワード').then(onResult)
     await vi.advanceTimersByTimeAsync(700)
     expect(onResult).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(150)
     expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
     await result
+    expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain('ひみつのキーワード')
+    consoleLogSpy.mockRestore()
   })
 
   it.each(['再有効化', 'フォーム消失', '別の画面への遷移', '変化なし'])('保存後に%sだけなら有限時間で未確認を返す', async (change) => {
