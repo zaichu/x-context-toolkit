@@ -68,6 +68,19 @@ describe('content/index message handling', () => {
     })
   })
 
+  it('受け取ったキーワードをコンソールに出さない', async () => {
+    const { messageListeners, muteForm } = await loadIndex(true)
+    vi.mocked(muteForm.fillMuteKeywordForm).mockResolvedValue({ success: true })
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const [listener] = messageListeners
+    const sendResponse = vi.fn()
+    listener({ action: 'fillMuteKeyword', keyword: 'ひみつのキーワード' }, {}, sendResponse)
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled())
+
+    expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain('ひみつのキーワード')
+    consoleLogSpy.mockRestore()
+  })
+
   it('対象外ページからのfillMuteKeywordはフォーム処理せずsuccess:falseで応答する', async () => {
     const { messageListeners, muteForm } = await loadIndex(false)
 

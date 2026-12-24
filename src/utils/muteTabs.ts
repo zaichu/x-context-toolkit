@@ -94,9 +94,6 @@ export const addMuteKeywordToX = async (keyword: string): Promise<FillMuteKeywor
     }
     contentTimings = response?.timings
 
-    if (response?.success) {
-      console.log(`ミュートキーワード「${keyword}」を追加しました`)
-    }
     return response ?? { success: false }
   } catch (error) {
     console.error('ミュートキーワード追加エラー:', error)

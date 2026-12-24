@@ -99,7 +99,6 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
     if (saved === false) return { success: false, timings }
     if (!saved) return { success: false, unconfirmed: true, timings }
 
-    console.log(`ミュートキーワード「${keyword}」を入力しました`)
     return { success: true, timings }
 
   } catch (error) {

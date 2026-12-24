@@ -99,9 +99,6 @@ const respondFillKeyword = async (
 
     const result = await action.fill(keyword)
 
-    if (result.success) {
-      console.log(`ミュートキーワード「${keyword}」を入力しました`)
-    }
     sendResponse(result)
   } catch (error) {
     console.error('ミュートキーワード入力エラー:', error)
@@ -111,8 +108,6 @@ const respondFillKeyword = async (
 
 // バックグラウンドスクリプトからのメッセージを受信
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  console.log('コンテンツスクリプトでメッセージを受信:', request)
-
   const action = FILL_ACTIONS[request.action as keyof typeof FILL_ACTIONS]
   if (!action || !request.keyword) {
     sendResponse({ success: false })

@@ -49,8 +49,6 @@ chrome.contextMenus.onClicked.addListener(async (info) => {
 
 // Popupおよびコンテンツスクリプトからのメッセージ(action)を処理
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
-  console.log('バックグラウンドでメッセージを受信:', request)
-
   if (request.action === 'enqueueMuteKeyword') {
     // 検証・キュー投入は同期的に完了するため、X側への保存完了を待たずすぐ応答する
     sendResponse(muteQueue.enqueue(request.keyword))

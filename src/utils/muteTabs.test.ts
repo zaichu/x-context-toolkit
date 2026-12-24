@@ -187,6 +187,7 @@ describe('addMuteKeywordToX', () => {
     })
     stubChrome({ sendMessage })
     const consoleInfoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
     await addMuteKeywordToX('ひみつのキーワード')
 
@@ -198,6 +199,8 @@ describe('addMuteKeywordToX', () => {
     expect(loggedLine).not.toContain('ひみつのキーワード')
     expect(loggedLine).toContain('reusedTab=false')
 
+    expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain('ひみつのキーワード')
+    consoleLogSpy.mockRestore()
     consoleInfoSpy.mockRestore()
   })
 

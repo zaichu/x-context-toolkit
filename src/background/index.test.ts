@@ -57,6 +57,18 @@ describe('background/index', () => {
     expect(sendResponse).toHaveBeenCalledWith({ accepted: true })
   })
 
+  it('受け取ったキーワードをコンソールに出さない', async () => {
+    const { messageListeners } = setupChrome()
+    addMuteKeywordToXMock.mockReturnValue(new Promise(() => {}))
+    await import('./index')
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const [listener] = messageListeners
+    listener({ action: 'enqueueMuteKeyword', keyword: 'ひみつのキーワード' }, {}, vi.fn())
+
+    expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain('ひみつのキーワード')
+    consoleLogSpy.mockRestore()
+  })
+
   it('sendResponse呼び出し時点で既にaddMuteKeywordToXが呼ばれている（応答直後にService Workerが停止しても処理開始済みを保証する）', async () => {
     const { messageListeners } = setupChrome()
     addMuteKeywordToXMock.mockReturnValue(new Promise(() => {}))
