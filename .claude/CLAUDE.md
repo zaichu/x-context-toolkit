@@ -48,7 +48,7 @@ src/
 ## 技術的な実装詳細
 
 ### Manifest V3 権限
-`manifest.json` の `permissions`: `tabs`, `contextMenus`, `notifications`
+`manifest.json` の `permissions`: `contextMenus`, `notifications`
 
 ### DOM操作のセレクター
 - キーワード入力: `input[name="keyword"]`
