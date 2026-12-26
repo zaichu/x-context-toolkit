@@ -27,9 +27,11 @@ src/
 │   └── enqueueMuteKeyword.ts
 └── utils/                   # ユーティリティ関数
     ├── backgroundTab.ts     # 非アクティブ一時タブ・既存タブ探索
+    ├── muteForm.ts          # ミュートフォームの入力・保存（fillMuteKeywordForm）
+    ├── muteTabs.ts          # 設定タブの再利用・一時タブの管理（addMuteKeywordToX）
     ├── waitForCondition.ts  # MutationObserver＋pollの条件待ち
     ├── xAccountActions.ts   # ブロック用DOM操作・ユーザー名抽出
-    └── xMuteKeywords.ts     # ミュートキーワード用DOM操作
+    └── xMuteKeywords.ts     # ミュート処理の共通定数・型
 ```
 
 ## 主要機能の実装

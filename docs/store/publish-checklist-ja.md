@@ -2,8 +2,7 @@
 
 ## 成果物
 
-- アップロード用：`release/x-context-toolkit-v1.0.19.zip`
-- ローカル動作確認用：`release/x-context-toolkit-v1.0.19/`
+- アップロード用ZIP・動作確認用フォルダ：[READMEの生成手順](../../README.md#chrome-web-store公開用パッケージ)
 - ストアアイコン：`store-assets/icon-128.png`
 - 小型プロモ画像：`store-assets/promotional/promo-small-440x280.png`
 - スクリーンショット：`store-assets/screenshots/`の3枚
