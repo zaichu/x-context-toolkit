@@ -59,11 +59,12 @@ describe('prepareAndFillMuteKeywordForm', () => {
     document.body.innerHTML = ''
   })
 
-  const ADD_LINK_SELECTOR_TEXT = 'ミュートする単語またはフレーズを追加'
-
-  it('追加リンクをクリックしてからフォームへ入力する', async () => {
+  it.each([
+    'ミュートする単語またはフレーズを追加',
+    'Add muted word or phrase',
+  ])('追加リンクのラベルが「%s」でもクリックしてからフォームへ入力する', async (label) => {
     window.location.href = MUTED_KEYWORDS_URL
-    document.body.innerHTML = `<a aria-label="${ADD_LINK_SELECTOR_TEXT}" href="/settings/add_muted_keyword">追加</a>`
+    document.body.innerHTML = `<a aria-label="${label}" href="/settings/add_muted_keyword"></a>`
     const link = document.querySelector('a') as HTMLAnchorElement
     let clicked = false
     link.addEventListener('click', (event) => {
@@ -85,16 +86,18 @@ describe('prepareAndFillMuteKeywordForm', () => {
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
 
-  it('追加リンクが見つからない場合はsuccess:falseで解決する', async () => {
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+  it('追加リンクがなければ別のリンクを押さず、リンクがないことを返す', async () => {
+    window.location.href = MUTED_KEYWORDS_URL
+    document.body.innerHTML = '<a aria-label="ミュートする単語またはフレーズを追加" href="/settings/profile"></a>'
+    const click = vi.spyOn(document.querySelector('a')!, 'click').mockImplementation(() => {})
 
     vi.useFakeTimers()
     const resultPromise = prepareAndFillMuteKeywordForm('テスト')
     await vi.runAllTimersAsync()
     const result = await resultPromise
 
-    expect(result.success).toBe(false)
-    consoleErrorSpy.mockRestore()
+    expect(click).not.toHaveBeenCalled()
+    expect(result).toEqual({ success: false, addLinkMissing: true })
   })
 })
 

@@ -20,15 +20,13 @@ export const isMuteKeywordsListPage = (): boolean => {
 }
 
 // ミュートキーワード一覧ページにある追加リンク
-const ADD_KEYWORD_LINK_SELECTOR = 'a[aria-label="ミュートする単語またはフレーズを追加"]'
+const ADD_KEYWORD_LINK_SELECTOR = `a[href="${new URL(ADD_MUTE_KEYWORDS_URL).pathname}"]`
 
 // ミュートキーワード一覧ページから追加リンクをクリックし、SPA遷移後にフォームへ入力する
 export const prepareAndFillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeywordResponse> => {
   try {
     const link = await waitForAddKeywordLink()
-    if (!link) {
-      throw new Error('ミュートキーワード追加リンクが見つかりません')
-    }
+    if (!link) return { success: false, addLinkMissing: true }
     link.click()
   } catch (error) {
     console.error('ミュートキーワード追加リンクの操作エラー:', error)

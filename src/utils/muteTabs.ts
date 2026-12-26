@@ -67,7 +67,7 @@ const tryReuseExistingTab = async (keyword: string, marks: TimingMarks): Promise
   marks.tabCreated = performance.now()
   const action = existing.kind === 'add_muted_keyword' ? 'fillMuteKeyword' : 'prepareAndFillMuteKeyword'
   const response = await requestFillMuteKeyword(existing.tabId, action, keyword, marks)
-  if (response?.success === false && response.inputOccupied) return null
+  if (response?.success === false && (response.inputOccupied || response.addLinkMissing)) return null
   return response
 }
 
