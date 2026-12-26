@@ -236,6 +236,40 @@ describe('fillMuteKeywordForm', () => {
     expect(response.unconfirmed).toBeUndefined()
   })
 
+  it.each(['フォームの警告', '入力エラー'])('再描画後の%sを検出し、一覧に戻っても失敗を返す', async (error) => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    button.onclick = () => {
+      setTimeout(() => {
+        const next = renderMuteKeywordForm()
+        next.input.value = 'テスト'
+        if (error === '入力エラー') next.input.setAttribute('aria-invalid', 'true')
+        else next.button.insertAdjacentHTML('afterend', '<div role="alert">保存エラー</div>')
+      }, 100)
+      setTimeout(() => { window.location.href = MUTED_KEYWORDS_URL }, 1000)
+    }
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    const response = await result
+    expect(response.success).toBe(false)
+    expect(response.unconfirmed).toBeUndefined()
+  })
+
+  it.each(['フォーム消失', '別の語に差し替え'])('追加画面で%s後に一覧に戻っても未確認を返す', async (change) => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    button.onclick = () => {
+      button.form!.remove()
+      if (change === '別の語に差し替え') renderMuteKeywordForm().input.value = '別の語'
+      setTimeout(() => { window.location.href = MUTED_KEYWORDS_URL }, 1000)
+    }
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toMatchObject({ success: false, unconfirmed: true })
+  })
+
   it('送信が750msかかっても一覧への遷移を待ち、遷移後は速やかに成功を返す', async () => {
     const { button } = renderMuteKeywordForm()
     button.insertAdjacentHTML('afterend', '<div role="alert">以前の通知</div>')
@@ -287,6 +321,48 @@ describe('fillMuteKeywordForm', () => {
 
     expect(result.success).toBe(false)
     consoleErrorSpy.mockRestore()
+  })
+
+  it('同じ識別子の保存ボタンが別フォームにもあれば入力欄と同じフォームだけを押す', async () => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    const other = document.createElement('form')
+    const decoy = button.cloneNode(true) as HTMLButtonElement
+    other.append(decoy)
+    button.form!.before(other)
+    makeVisible(decoy)
+    const onOtherSave = vi.fn()
+    const onSave = vi.fn()
+    decoy.onclick = onOtherSave
+    button.onclick = onSave
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    await result
+    expect(onOtherSave).not.toHaveBeenCalled()
+    expect(onSave).toHaveBeenCalledOnce()
+  })
+
+  it.each(['同一フォームに複数', 'form属性で別フォームに所属'])('保存先が%sなら何も押さない', async (condition) => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    if (condition === '同一フォームに複数') {
+      const copy = button.cloneNode(true) as HTMLButtonElement
+      button.after(copy)
+      makeVisible(copy)
+    } else {
+      button.form!.insertAdjacentHTML('beforebegin', '<form id="other"></form>')
+      button.setAttribute('form', 'other')
+    }
+    const onClick = vi.fn()
+    document.querySelectorAll('button').forEach(b => b.addEventListener('click', onClick))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    log.mockRestore()
+
+    expect(onClick).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
   })
 
   it('keyword inputのform外に表示中の「保存」ボタンがあっても、それをクリックしない', async () => {

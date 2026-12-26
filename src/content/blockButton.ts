@@ -10,6 +10,8 @@ import { waitForCondition } from '../utils/waitForCondition'
 
 const TWEET_SELECTOR = 'article[data-testid="tweet"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
+const pendingAuthors = new Set<string>()
+const buttonAuthors = new WeakMap<HTMLButtonElement, string>()
 
 // 投稿者を特定するために優先的に確認するプロフィールリンクのセレクター
 const AUTHOR_LINK_SELECTORS = [
@@ -54,13 +56,16 @@ export const getCurrentUsername = (): string | null => {
   return extractUsernameFromProfileUrl(href)
 }
 
+const findInTweet = <T extends HTMLElement>(article: HTMLElement, selector: string, root = article): T | null => {
+  const first = root.querySelector<T>(selector)
+  if (!first || first.closest('article') === article) return first
+  return Array.from(root.querySelectorAll<T>(selector)).find(node => node.closest('article') === article) ?? null
+}
+
 // 対象articleに属するcaret（その他）メニューボタンを検索する
 const findTweetCaretButton = (article: HTMLElement): HTMLButtonElement | null => {
-  const button = article.querySelector<HTMLButtonElement>('[data-testid="caret"]')
-  if (button && button.closest('article') === article && !button.disabled) {
-    return button
-  }
-  return null
+  const button = findInTweet<HTMLButtonElement>(article, '[data-testid="caret"]')
+  return button && !button.disabled ? button : null
 }
 
 const createClickEvent = (): MouseEvent => new MouseEvent('click', {
@@ -147,6 +152,14 @@ const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, fail
   }
 }
 
+const resetIfAuthorChanged = (article: HTMLElement, button: HTMLButtonElement): void => {
+  const author = buttonAuthors.get(button)
+  if (author && extractTweetAuthorUsername(article)?.toLowerCase() !== author) {
+    buttonAuthors.delete(button)
+    setButtonState(button, 'idle')
+  }
+}
+
 // 失敗を拡張機能の通知として表示する
 const notifyFailure = (message: string): void => {
   void chrome.runtime.sendMessage({ action: 'notifyFailure', message })
@@ -173,26 +186,32 @@ const handleBlockButtonClick = async (
     return
   }
 
-  if (getCurrentUsername()?.toLowerCase() === username.toLowerCase()) {
+  const author = username.toLowerCase()
+  if (pendingAuthors.has(author)) return
+  buttonAuthors.set(button, author)
+  if (getCurrentUsername()?.toLowerCase() === author) {
     const reason = '自分自身はブロックできません'
     setButtonState(button, 'failed', reason)
     notifyFailure(reason)
     return
   }
 
-  setButtonState(button, 'processing')
-
+  pendingAuthors.add(author)
+  let success = false
   try {
-    const success = await blockTweetAuthor(article, username)
-    if (success) {
-      setButtonState(button, 'done')
-    } else {
-      const reason = `@${username} のブロックに失敗しました`
-      setButtonState(button, 'failed', reason)
-      notifyFailure(reason)
-    }
+    setButtonState(button, 'processing')
+    success = await blockTweetAuthor(article, username)
   } catch (error) {
     console.error('ブロックボタン処理エラー:', error)
+  } finally {
+    pendingAuthors.delete(author)
+  }
+
+  resetIfAuthorChanged(article, button)
+  if (buttonAuthors.get(button) !== author) return
+  if (success) {
+    setButtonState(button, 'done')
+  } else {
     const reason = `@${username} のブロックに失敗しました`
     setButtonState(button, 'failed', reason)
     notifyFailure(reason)
@@ -215,29 +234,29 @@ const createBlockButton = (grokButton: HTMLButtonElement): HTMLButtonElement => 
 
 // 投稿ヘッダーのGrokボタン直親を配置枠として取得する
 const findGrokAction = (article: HTMLElement): HTMLElement | null => {
-  const grokButton = article.querySelector([
+  const grokButton = findInTweet(article, [
     '[data-testid="grok-action-button"]',
     '[data-testid="Grok"]',
     'button[aria-label^="Grok"]',
     'button[aria-label*=" Grok"]',
   ].join(', '))
 
-  if (!grokButton || grokButton.closest('article') !== article) {
-    return null
-  }
+  if (!grokButton) return null
 
   const action = grokButton.parentElement
   return action && action !== article && action.parentElement ? action : null
 }
 
-// articleに既にブロックボタンが挿入済みか判定する
-export const hasBlockButton = (article: HTMLElement): boolean => {
-  return article.querySelector(`.${BLOCK_BUTTON_CLASS}`) !== null
-}
+const findBlockButton = (article: HTMLElement) =>
+  findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
+
+export const hasBlockButton = (article: HTMLElement): boolean => findBlockButton(article) !== null
 
 // articleにブロックボタンを挿入する（二重挿入は防止する）
 export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | null => {
-  if (hasBlockButton(article)) {
+  const existing = findBlockButton(article)
+  if (existing) {
+    resetIfAuthorChanged(article, existing)
     return null
   }
 
@@ -246,7 +265,7 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
     return null
   }
 
-  const grokButton = grokAction.querySelector<HTMLButtonElement>('button')
+  const grokButton = findInTweet<HTMLButtonElement>(article, 'button', grokAction)
   if (!grokButton) {
     return null
   }
@@ -272,6 +291,10 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
   const observer = new MutationObserver((mutations) => {
     const articles = new Set<HTMLElement>()
     for (const mutation of mutations) {
+      if (mutation.type === 'attributes' && mutation.target instanceof HTMLElement) {
+        const article = mutation.target.closest<HTMLElement>(TWEET_SELECTOR)
+        if (article) articles.add(article)
+      }
       for (const node of mutation.addedNodes) {
         if (!(node instanceof HTMLElement) || node.classList.contains(BLOCK_BUTTON_CLASS)) continue
         const article = node.closest<HTMLElement>(TWEET_SELECTOR)
@@ -282,7 +305,7 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
     articles.forEach(insertBlockButton)
   })
 
-  observer.observe(root, { childList: true, subtree: true })
+  observer.observe(root, { childList: true, subtree: true, attributeFilter: ['href'] })
 
   return observer
 }

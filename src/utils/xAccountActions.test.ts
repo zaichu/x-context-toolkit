@@ -410,6 +410,27 @@ describe('pressBlockConfirmButton', () => {
     await expect(pressBlockConfirmButton(confirmButton, 'alice')).resolves.toBe(true)
   })
 
+  it.each(['alice', 'alice2'])('再描画後に @%s の確認だけが残ったら対象が同じときだけ完了を保留する', async (user) => {
+    vi.useFakeTimers()
+    document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    button.onclick = () => {
+      document.body.innerHTML = `<div role="dialog">Block @${user}?<button data-testid="confirmationSheetConfirm" disabled></button></div>`
+    }
+    const result = pressBlockConfirmButton(button, 'alice')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toBe(user !== 'alice')
+  })
+
+  it('同じ投稿者のエラー画面に置き換わったら確認ボタンが消えていても失敗する', async () => {
+    document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    button.onclick = () => {
+      document.body.innerHTML = '<div role="dialog">@alice<div role="alert">通信エラー</div></div>'
+    }
+    await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+  })
+
   it('ボタンがdisabled化してもシートが残れば成功にしない', async () => {
     vi.useFakeTimers()
     const dialog = document.createElement('div')
