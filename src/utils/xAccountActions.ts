@@ -167,15 +167,24 @@ export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement, userna
     : findBlockConfirmButton(username) === confirmButton
   if (!valid) return Promise.resolve(false)
   const sheetAtClick = confirmButton.closest(DIALOG_SELECTOR)
+  const target = `@${username.toLowerCase()}`
   confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-  return waitForCondition<true>(
+  return waitForCondition<boolean>(
     () => {
-      if (sheetAtClick) {
-        return !sheetAtClick.isConnected ? true : undefined
+      if (sheetAtClick?.isConnected) {
+        return sheetAtClick.querySelector('[role="alert"]') ? false : undefined
       }
-      return !confirmButton.isConnected && findBlockConfirmButton(username) === null
-        ? true
-        : undefined
+      if (confirmButton.isConnected) return undefined
+      for (const sheet of document.querySelectorAll(DIALOG_SELECTOR)) {
+        const text = confirmationText(sheet).toLowerCase()
+        const hasBlockButton = Array.from(sheet.querySelectorAll('button')).some(button =>
+          isBlockAction(button.textContent.toLowerCase(), target),
+        )
+        if (!matchesTarget(text, target, hasBlockButton)) continue
+        if (sheet.querySelector('[role="alert"]')) return false
+        if (hasBlockButton || sheet.querySelector('[data-testid="confirmationSheetConfirm"]')) return undefined
+      }
+      return findBlockConfirmButton(username) ? undefined : true
     },
     {
       timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,

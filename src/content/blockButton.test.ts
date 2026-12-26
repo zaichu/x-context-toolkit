@@ -170,6 +170,14 @@ describe('insertBlockButton / hasBlockButton', () => {
     }
   })
 
+  it('元投稿のGrok枠に引用側のボタンしかなければ挿入を待つ', () => {
+    const outer = buildTweetArticle('outer')
+    const slot = outer.querySelector('.grok-action-slot')!
+    slot.innerHTML = '<div data-testid="Grok"></div>'
+    slot.append(buildTweetArticle('inner'))
+    expect(insertBlockButton(outer)).toBeNull()
+  })
+
   it('Grok領域がまだ生成されていない場合は下部アクション列へフォールバックしない', () => {
     const article = buildTweetArticle('testuser')
     article.querySelector('.tweet-header-actions')?.remove()
@@ -297,6 +305,25 @@ describe('observeTweetArticles', () => {
 
     await vi.waitFor(() => expect(hasBlockButton(article)).toBe(true))
     observer.disconnect()
+  })
+
+  it('引用側が先に描画されても、後から追加された元投稿の操作欄にボタンを付ける', async () => {
+    const outer = buildTweetArticle('outer')
+    const inner = buildTweetArticle('inner')
+    const actions = outer.querySelector('.tweet-header-actions')!
+    actions.replaceWith(inner)
+    document.body.append(outer)
+    const observer = observeTweetArticles()
+    try {
+      expect(hasBlockButton(inner)).toBe(true)
+      expect.soft(hasBlockButton(outer)).toBe(false)
+      outer.append(actions)
+      await Promise.resolve()
+      expect(actions.querySelectorAll('.block-button')).toHaveLength(1)
+      expect(inner.querySelectorAll('.block-button')).toHaveLength(1)
+    } finally {
+      observer.disconnect()
+    }
   })
 
   it('複数articleそれぞれに1つずつボタンを挿入する（重複処理しない）', () => {
@@ -674,6 +701,58 @@ describe('ブロックボタンのクリック挙動', () => {
     )
   })
 
+  it.each(['エラー', '再確認'])('同じ投稿者のシートが%s付きで再描画されたら通知し再試行できる', async (state) => {
+    vi.useFakeTimers()
+    const sendMessage = stubSendMessage()
+    const article = buildTweetArticle('testuser')
+    document.body.append(article)
+    const button = insertBlockButton(article)!
+    appendMenuAndPersistentDialog(article, ({ dialog }) => {
+      const replacement = dialog.cloneNode(true) as HTMLElement
+      replacement.prepend('Block @TestUser?')
+      if (state === 'エラー') {
+        replacement.insertAdjacentHTML('beforeend', '<div role="alert">通信エラー</div>')
+        setTimeout(() => replacement.remove(), 200)
+      }
+      dialog.replaceWith(replacement)
+    })
+
+    button.click()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(button.disabled).toBe(false)
+    expect(sendMessage).toHaveBeenCalledOnce()
+  })
+
+  it.each(['完了後', '確認中'])('%sに投稿者が変わったら前の結果を残さず操作できる', async (timing) => {
+    vi.useFakeTimers()
+    stubSendMessage()
+    const article = buildTweetArticle('testuser')
+    document.body.append(article)
+    const observer = observeTweetArticles()
+    try {
+      const button = article.querySelector<HTMLButtonElement>('.block-button')!
+      const idle = button.textContent
+      const caret = vi.fn()
+      article.querySelector('[data-testid="caret"]')!.addEventListener('click', caret)
+      appendMenuAndPersistentDialog(article, ({ dialog }) => {
+        setTimeout(() => dialog.remove(), 300)
+      })
+      button.click()
+      await vi.advanceTimersByTimeAsync(timing === '完了後' ? 500 : 100)
+      expect(button.disabled).toBe(true)
+      for (const link of article.querySelectorAll('a')) link.href = '/nextuser'
+      await vi.advanceTimersByTimeAsync(500)
+
+      expect(button.disabled).toBe(false)
+      expect(button.textContent).toBe(idle)
+      button.click()
+      expect(caret).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(3000)
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it('自分自身の投稿では操作しない', async () => {
     const sendMessage = stubSendMessage()
 
@@ -716,6 +795,40 @@ describe('ブロックボタンのクリック挙動', () => {
 
     expect(preventDefaultSpy).toHaveBeenCalled()
     expect(parentClickSpy).not.toHaveBeenCalled()
+  })
+
+  it('同じ投稿者の別投稿から操作しても一度だけ確定し、失敗後は再試行できる', async () => {
+    vi.useFakeTimers()
+    stubSendMessage()
+    const first = buildTweetArticle('testuser')
+    const second = buildTweetArticle('TestUser')
+    document.body.append(first, second)
+    const menu = document.createElement('button')
+    menu.setAttribute('role', 'menuitem')
+    menu.textContent = 'Block @testuser'
+    const confirm = vi.fn()
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'alertdialog')
+    dialog.innerHTML = 'Block @testuser?<button>Block</button>'
+    dialog.querySelector('button')!.onclick = confirm
+    menu.addEventListener('click', () => {
+      setTimeout(() => document.body.append(dialog), 300)
+    }, { once: true })
+    const open = vi.fn(() => document.body.append(menu))
+    for (const article of [first, second]) {
+      article.querySelector('[data-testid="caret"]')!.addEventListener('click', open)
+    }
+
+    insertBlockButton(first)!.click()
+    await vi.advanceTimersByTimeAsync(180)
+    const other = insertBlockButton(second)!
+    other.click()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledOnce()
+    other.click()
+    expect(open).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(3000)
   })
 
   it('処理中の二重クリックは無視しcaretメニューを多重に開かない', async () => {
