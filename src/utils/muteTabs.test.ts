@@ -251,16 +251,18 @@ describe('addMuteKeywordToX', () => {
   })
 
   it.each([
-    [ADD_MUTE_KEYWORDS_URL, 'fillMuteKeyword'],
-    [MUTED_KEYWORDS_URL, 'prepareAndFillMuteKeyword'],
-  ])('既存の%sで入力済みなら一時タブで保存し、一時タブだけ閉じる', async (url, action) => {
+    [ADD_MUTE_KEYWORDS_URL, 'fillMuteKeyword', { inputOccupied: true }],
+    [MUTED_KEYWORDS_URL, 'prepareAndFillMuteKeyword', { inputOccupied: true }],
+    [MUTED_KEYWORDS_URL, 'prepareAndFillMuteKeyword', { addLinkMissing: true }],
+  ])('既存の%sで%sが%jを返したら一時タブで一度だけ保存し、一時タブだけ閉じる', async (url, action, reason) => {
     const query = vi.fn().mockImplementation(async (filter) => filter.url === url ? [{ id: 900 }] : [])
     const sendMessage = vi.fn()
-      .mockResolvedValueOnce({ success: false, inputOccupied: true })
+      .mockResolvedValueOnce({ success: false, ...reason })
       .mockResolvedValueOnce({ success: true })
     const { create, remove } = stubChrome({ sendMessage, query })
 
     await expect(addMuteKeywordToX('テスト')).resolves.toMatchObject({ success: true })
+    expect(create).toHaveBeenCalledOnce()
     expect(create).toHaveBeenCalledWith({ url: ADD_MUTE_KEYWORDS_URL, active: false })
     expect(sendMessage).toHaveBeenCalledTimes(2)
     expect(sendMessage).toHaveBeenNthCalledWith(1, 900, { action, keyword: 'テスト' })
@@ -288,12 +290,9 @@ describe('addMuteKeywordToX', () => {
     consoleErrorSpy.mockRestore()
   })
 
-  it('既存タブから保存未確認が返った場合は二重登録を避けるため新規タブへ再試行しない', async () => {
+  it.each([ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL])('既存の%sで保存未確認なら新規タブへ再試行しない', async (url) => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const query = vi.fn().mockImplementation(async ({ url }: { url: string }) => {
-      if (url === ADD_MUTE_KEYWORDS_URL) return [{ id: 900 }]
-      return []
-    })
+    const query = vi.fn().mockImplementation(async (filter) => filter.url === url ? [{ id: 900 }] : [])
     const sendMessage = vi.fn().mockResolvedValue({
       success: false,
       unconfirmed: true,
