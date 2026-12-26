@@ -102,8 +102,7 @@ npm run store:assets  # 掲載画像を再生成（Python 3 / Pillowが必要）
 npm run release       # release/へ展開版とアップロード用ZIPを生成
 ```
 
-- `release/x-context-toolkit-v<version>/`: Chrome/Vivaldiでのローカル動作確認用
-- `release/x-context-toolkit-v<version>.zip`: Chrome Web Storeアップロード用
+- 展開版とZIPのパスは、`npm run release` の実行時に [scripts/build-release.py](scripts/build-release.py) が表示します。
 - `store-assets/`: ストアアイコン、プロモ画像、スクリーンショット
 - `docs/store/`: 掲載文、プライバシーポリシー、Privacy practices、公開チェックリスト
 
