@@ -368,6 +368,22 @@ describe('fillMuteKeywordForm', () => {
     await expect(result).resolves.toEqual({ success: false })
   })
 
+  it.each([
+    ['formもprimaryColumnも無い画面', '<main><input name="keyword" /><button type="button" data-testid="settingsDetailSave">Guardar</button></main>'],
+    ['入力欄だけがformの中にある画面', '<main><form><input name="keyword" /></form><button type="button" data-testid="settingsDetailSave">Guardar</button></main>'],
+  ])('%sでも専用の識別子が付いた保存ボタンを押す', async (_, html) => {
+    vi.useFakeTimers()
+    document.body.innerHTML = html
+    makeVisible(document.querySelector('input')!)
+    const button = document.querySelector('button')!
+    makeVisible(button)
+    button.onclick = () => { window.location.href = MUTED_KEYWORDS_URL }
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toMatchObject({ success: true })
+  })
+
   it('keyword inputのform外に表示中の「保存」ボタンがあっても、それをクリックしない', async () => {
     document.body.innerHTML = `
       <div data-testid="primaryColumn">

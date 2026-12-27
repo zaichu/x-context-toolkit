@@ -157,6 +157,11 @@ const hasSaveLabel = (button: HTMLButtonElement): boolean => {
 
 const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null => {
   const form = input.form
+  // 入力欄と保存ボタンを囲む要素は X の画面によって異なるため、専用の識別子は画面全体から探す
+  const saveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(SELECTORS.addButton))
+    .filter(button => isUsableButton(button) && (!button.form || button.form === form))
+  if (saveButtons.length === 1) return saveButtons[0]
+
   const controls = form?.elements ?? input.closest(SELECTORS.container)?.querySelectorAll('button')
   if (!controls) return null
 
