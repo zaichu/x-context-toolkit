@@ -1,6 +1,5 @@
 import { test as base, expect } from '@playwright/test'
 import { addUrl, launchExtension, listUrl, openPopup, submitKeyword } from './extension.ts'
-import { checkMute } from './live-mute.ts'
 import { mockX } from './mock-x.ts'
 
 const test = base.extend({
@@ -50,6 +49,17 @@ for (const layout of ['form', 'separate'] as const) {
   })
 }
 
+test('開いている追加画面で保存し、既存の語と追加した語を一覧に残す', async ({ context, page }) => {
+  await mockX(context)
+  await page.goto(addUrl)
+  await page.evaluate(() => { localStorage.words = JSON.stringify(['登録済み']) })
+  const popup = await openPopup(context)
+  await submitKeyword(popup, keyword)
+  await expect(page).toHaveURL(listUrl)
+  await expect(page.getByText('登録済み', { exact: true })).toBeVisible()
+  await expect(page.getByText(keyword, { exact: true })).toBeVisible()
+})
+
 test('保存ボタンがないときは受付後に失敗を通知する', async ({ context, page }) => {
   await mockX(context, 'missing-save')
   await page.goto(addUrl)
@@ -68,30 +78,3 @@ test('投稿のブロックボタンで選んだ投稿者だけをブロック�
   await posts.filter({ hasText: '@bob' }).getByRole('button', { name: 'ブロック' }).click()
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(['bob'])
 })
-
-test('未ログインなら追加せずログインが必要と案内する', async ({ context }) => {
-  await mockX(context, 'login')
-  expect(await checkMute(context)).toBe('ログインが必要')
-})
-
-for (const layout of ['form', 'duplicate'] as const) {
-  const result = layout === 'duplicate' ? '一覧の重複表示で確認に失敗した後も' : '一覧で確認した後に'
-  test(`${result}追加した試験語だけを消す`, async ({ context, page }) => {
-    await mockX(context, layout)
-    await page.goto('https://x.com/home')
-    const changes = await page.evaluateHandle(() => {
-      localStorage.words = JSON.stringify(['xct-test-123'])
-      const history: string[][] = []
-      window.addEventListener('storage', event => {
-        if (event.key === 'words' && event.newValue) history.push(JSON.parse(event.newValue))
-      })
-      return history
-    })
-    if (layout === 'duplicate') await expect(checkMute(context)).rejects.toThrow()
-    else await checkMute(context)
-    await expect.poll(() => changes.jsonValue()).toEqual([
-      ['xct-test-123', expect.stringMatching(/^xct-test-\d+$/)],
-      ['xct-test-123'],
-    ])
-  })
-}

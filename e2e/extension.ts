@@ -4,16 +4,15 @@ import type { chromium, BrowserContext, Page, Worker } from '@playwright/test'
 export const addUrl = 'https://x.com/settings/add_muted_keyword'
 export const listUrl = 'https://x.com/settings/muted_keywords'
 
-export function launchExtension(browser: typeof chromium, profile = '') {
+export function launchExtension(browser: typeof chromium) {
   const dist = resolve('dist')
-  return browser.launchPersistentContext(profile, {
+  return browser.launchPersistentContext('', {
     channel: 'chromium',
-    // 手動ログイン時の Chromium と同じ OS の保存方式を使う。
-    ignoreDefaultArgs: profile ? ['--password-store=basic', '--use-mock-keychain'] : [],
     args: [
       `--disable-extensions-except=${dist}`,
       `--load-extension=${dist}`,
-      ...(profile ? [] : ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND']),
+      '--no-proxy-server',
+      '--host-resolver-rules=MAP * ~NOTFOUND',
     ],
   })
 }

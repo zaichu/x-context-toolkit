@@ -10,8 +10,6 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "test:live": "npm run build && node e2e/live.ts",
-    "test:live:login": "node e2e/live.ts --login",
     "store:assets": "python3 scripts/generate-store-assets.py",
     "release": "npm run build && python3 scripts/build-release.py"
   },
