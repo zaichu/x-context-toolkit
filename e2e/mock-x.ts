@@ -1,15 +1,13 @@
 import type { BrowserContext } from '@playwright/test'
 import { addUrl, listUrl } from './extension.ts'
 
-type Layout = 'form' | 'separate' | 'missing-save' | 'login' | 'duplicate'
+type Layout = 'form' | 'separate' | 'missing-save'
 
 export async function mockX(context: BrowserContext, layout: Layout = 'form') {
   await context.route(/^https?:/, route => {
     const url = route.request().url()
     if (!url.startsWith('https://x.com/')) return route.abort()
-    const body = layout === 'login' ? '<a data-testid="loginButton" href="/login">Login</a>'
-      : url === addUrl || url === listUrl ? settings(layout)
-      : timeline
+    const body = url === addUrl || url === listUrl ? settings(layout) : timeline
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body })
   })
 }
@@ -38,7 +36,6 @@ function settings(layout: Layout) {
         save.onclick = () => {
           localStorage.words = JSON.stringify([...words(), input.value])
           showList()
-          if (${layout === 'duplicate'}) main.append(main.lastElementChild.cloneNode(true))
         }
       }
 
@@ -51,20 +48,7 @@ function settings(layout: Layout) {
         }
         for (const word of words()) {
           const row = document.createElement('div')
-          row.role = 'link'
-          row.innerHTML = '<span></span><button>ミュートを解除</button>'
-          row.querySelector('span').textContent = word
-          row.querySelector('button').onclick = () => {
-            const dialog = document.createElement('dialog')
-            dialog.innerHTML = '<button data-testid="confirmationSheetConfirm">ミュートを解除</button>'
-            dialog.querySelector('button').onclick = () => {
-              localStorage.words = JSON.stringify(words().filter(value => value !== word))
-              dialog.remove()
-              showList()
-            }
-            document.body.append(dialog)
-            dialog.showModal()
-          }
+          row.textContent = word
           main.append(row)
         }
       }

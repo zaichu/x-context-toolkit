@@ -99,10 +99,7 @@ npm test
 
 初回は `npx playwright install chromium` を実行します。`npm run test:e2e` は拡張機能をビルドし、Chromium で架空の X を使って確認します。ログインは不要です。
 
-公開前に手元で本物の X を確認するときだけ、次の手順を使います。専用プロファイルの既定は `~/.local/share/x-context-toolkit/test-profile` です。変更する場合は両方のコマンドで `X_TEST_PROFILE` にリポジトリ外の同じ専用ディレクトリを指定してください。
-
-1. `npm run test:live:login` で開いた Chromium で手動ログインし、ウィンドウを閉じます。
-2. `npm run test:live` で `xct-test-` と実行日時からなる語を1つ追加し、一覧で確認して削除します。未ログインなら「ログインが必要」と表示して終了します。失敗時は一覧に試験語が残っていないか確認してください。
+本物の X での確認は、テスト版を普段のブラウザに入れて人が行う。
 
 ### Chrome Web Store公開用パッケージ
 
