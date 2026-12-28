@@ -13,34 +13,22 @@ const BLOCK_BUTTON_CLASS = 'block-button'
 const pendingAuthors = new Set<string>()
 const buttonAuthors = new WeakMap<HTMLButtonElement, string>()
 
-// 投稿者を特定するために優先的に確認するプロフィールリンクのセレクター
-const AUTHOR_LINK_SELECTORS = [
+const AUTHOR_LINK_SELECTOR = [
   '[data-testid="Tweet-User-Avatar"] a[href]',
   '[data-testid="User-Name"] a[href]',
-]
+].join(',')
 
 // article内のプロフィールリンクから投稿者usernameを抽出する（引用ポストなど別articleのリンクは除外）
 export const extractTweetAuthorUsername = (article: HTMLElement): string | null => {
-  for (const selector of AUTHOR_LINK_SELECTORS) {
-    const links = article.querySelectorAll<HTMLAnchorElement>(selector)
-    for (const link of links) {
-      if (link.closest('article') !== article) {
-        continue
-      }
-
-      const href = link.getAttribute('href')
-      if (!href) {
-        continue
-      }
-
-      const username = extractUsernameFromProfileUrl(href)
-      if (username) {
-        return username
-      }
-    }
+  let author: string | null = null
+  for (const link of article.querySelectorAll<HTMLAnchorElement>(AUTHOR_LINK_SELECTOR)) {
+    if (link.closest('article') !== article) continue
+    const username = extractUsernameFromProfileUrl(link.getAttribute('href') ?? '')
+    if (!username) continue
+    if (author && author.toLowerCase() !== username.toLowerCase()) return null
+    author = username
   }
-
-  return null
+  return author
 }
 
 // ログイン中の自分自身のusernameを取得する（自分自身への誤操作を防ぐため）
@@ -73,9 +61,13 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   cancelable: true,
 })
 
-const MENU_APPEAR_TIMEOUT_MS = 500
-const CONFIRM_APPEAR_TIMEOUT_MS = 2_000
-const APPEAR_POLL_MS = 50
+const waitForAction = <T extends HTMLElement>(find: () => T | null) =>
+  waitForCondition(() => find() ?? undefined, {
+    timeoutMs: 2_000,
+    pollIntervalMs: 50,
+    observeTarget: document,
+    observeOptions: { childList: true, subtree: true, characterData: true },
+  })
 
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
@@ -85,40 +77,20 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
   }
   caretButton.dispatchEvent(createClickEvent())
 
-  const pressMenuItem = async (menuItem: HTMLElement): Promise<boolean> => {
-    menuItem.dispatchEvent(createClickEvent())
-    const confirmButton = findBlockConfirmButton(username) ?? await waitForCondition(
-      () => findBlockConfirmButton(username) ?? undefined,
-      {
-        timeoutMs: CONFIRM_APPEAR_TIMEOUT_MS,
-        pollIntervalMs: APPEAR_POLL_MS,
-        observeTarget: document,
-        observeOptions: { childList: true, subtree: true },
-      },
-    )
-    return confirmButton ? pressBlockConfirmButton(confirmButton, username) : false
-  }
+  const author = username.toLowerCase()
+  const stillTarget = () => article.isConnected &&
+    extractTweetAuthorUsername(article)?.toLowerCase() === author &&
+    getCurrentUsername()?.toLowerCase() !== author
 
-  // メニューと確認シートが同期で開く場合は描画前に両方押す。
-  const fast = await new Promise<boolean | undefined>((resolve) => {
-    window.requestAnimationFrame(() => {
-      const menuItem = findBlockMenuItem(username)
-      resolve(menuItem ? pressMenuItem(menuItem) : undefined)
-    })
-  })
-  if (fast !== undefined) return fast
+  const findMenu = () => findBlockMenuItem(username)
+  const findConfirm = () => findBlockConfirmButton(username)
+  const menuItem = findMenu() ?? await waitForAction(findMenu)
+  if (!menuItem || !stillTarget() || findMenu() !== menuItem) return false
+  menuItem.dispatchEvent(createClickEvent())
 
-  const menuItem = await waitForCondition(
-    () => findBlockMenuItem(username) ?? undefined,
-    {
-      timeoutMs: MENU_APPEAR_TIMEOUT_MS,
-      pollIntervalMs: APPEAR_POLL_MS,
-      observeTarget: document,
-      observeOptions: { childList: true, subtree: true },
-    },
-  )
-  if (!menuItem || findBlockMenuItem(username) !== menuItem) return false
-  return pressMenuItem(menuItem)
+  const confirmButton = findConfirm() ?? await waitForAction(findConfirm)
+  if (!confirmButton || !stillTarget()) return false
+  return pressBlockConfirmButton(confirmButton, username)
 }
 
 type BlockButtonState = 'idle' | 'processing' | 'done' | 'failed'
@@ -212,7 +184,7 @@ const handleBlockButtonClick = async (
   if (success) {
     setButtonState(button, 'done')
   } else {
-    const reason = `@${username} のブロックに失敗しました`
+    const reason = `@${username} のブロックを確認できませんでした`
     setButtonState(button, 'failed', reason)
     notifyFailure(reason)
   }
@@ -232,19 +204,22 @@ const createBlockButton = (grokButton: HTMLButtonElement): HTMLButtonElement => 
   return button
 }
 
-// 投稿ヘッダーのGrokボタン直親を配置枠として取得する
-const findGrokAction = (article: HTMLElement): HTMLElement | null => {
-  const grokButton = findInTweet(article, [
-    '[data-testid="grok-action-button"]',
-    '[data-testid="Grok"]',
-    'button[aria-label^="Grok"]',
-    'button[aria-label*=" Grok"]',
-  ].join(', '))
+const findGrokButton = (article: HTMLElement): HTMLButtonElement | null => {
+  const known = findInTweet(article, '[data-testid="grok-action-button"], [data-testid="Grok"]')
+  if (known) {
+    return known.closest('button') ?? findInTweet<HTMLButtonElement>(article, 'button', known)
+  }
 
-  if (!grokButton) return null
-
-  const action = grokButton.parentElement
-  return action && action !== article && action.parentElement ? action : null
+  let candidate: HTMLButtonElement | null = null
+  for (const button of article.querySelectorAll('button')) {
+    const label = button.getAttribute('aria-label')?.trim()
+    if (label ? !/(?:^|\s)Grok\b/i.test(label) : button.textContent.trim() !== 'Grok') continue
+    if (button.closest('article') !== article || button.closest('[hidden], [aria-hidden="true"]')) continue
+    if (button.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false) continue
+    if (candidate) return null
+    candidate = button
+  }
+  return candidate
 }
 
 const findBlockButton = (article: HTMLElement) =>
@@ -260,15 +235,9 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
     return null
   }
 
-  const grokAction = findGrokAction(article)
-  if (!grokAction) {
-    return null
-  }
-
-  const grokButton = findInTweet<HTMLButtonElement>(article, 'button', grokAction)
-  if (!grokButton) {
-    return null
-  }
+  const grokButton = findGrokButton(article)
+  const grokAction = grokButton?.parentElement
+  if (!grokButton || !grokAction || grokAction === article) return null
 
   const button = createBlockButton(grokButton)
   button.addEventListener('click', (event) => {
@@ -305,7 +274,7 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
     articles.forEach(insertBlockButton)
   })
 
-  observer.observe(root, { childList: true, subtree: true, attributeFilter: ['href'] })
+  observer.observe(root, { childList: true, subtree: true, attributeFilter: ['href', 'data-testid', 'aria-label'] })
 
   return observer
 }

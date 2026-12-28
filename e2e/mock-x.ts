@@ -1,13 +1,13 @@
 import type { BrowserContext } from '@playwright/test'
 import { addUrl, listUrl } from './extension.ts'
 
-type Layout = 'form' | 'separate' | 'missing-save'
+type Layout = 'form' | 'separate' | 'missing-save' | 'slow' | 'reject' | 'rename' | 'deferred'
 
 export async function mockX(context: BrowserContext, layout: Layout = 'form') {
   await context.route(/^https?:/, route => {
     const url = route.request().url()
     if (!url.startsWith('https://x.com/')) return route.abort()
-    const body = url === addUrl || url === listUrl ? settings(layout) : timeline
+    const body = url === addUrl || url === listUrl ? settings(layout) : timeline(layout)
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body })
   })
 }
@@ -57,15 +57,23 @@ function settings(layout: Layout) {
     </script>`
 }
 
-const timeline = `
+const timeline = (layout: Layout) => `
   <main></main>
   <script>
+    const mode = '${layout}'
     for (const author of ['alice', 'bob']) {
       const post = document.createElement('article')
       post.dataset.testid = 'tweet'
       post.innerHTML = '<div data-testid="User-Name"><a href="/' + author + '">@' + author + '</a></div>' +
         '<div><button data-testid="Grok">Grok</button></div><button data-testid="caret">その他</button>'
-      post.querySelector('[data-testid="caret"]').onclick = () => {
+      const grok = post.querySelector('button')
+      if (mode === 'rename') grok.dataset.testid = 'renamed'
+      if (mode === 'deferred') {
+        grok.removeAttribute('data-testid')
+        grok.textContent = '✦'
+        setTimeout(() => grok.dataset.testid = 'Grok', 400)
+      }
+      function openMenu() {
         const block = document.createElement('button')
         block.dataset.testid = 'block'
         block.textContent = 'Block @' + author
@@ -74,13 +82,27 @@ const timeline = `
           const dialog = document.createElement('dialog')
           dialog.innerHTML = 'Block @' + author + '?<button data-testid="confirmationSheetConfirm">Block</button>'
           dialog.querySelector('button').onclick = () => {
-            localStorage.blocked = JSON.stringify([...JSON.parse(localStorage.blocked || '[]'), author])
             dialog.remove()
+            if (mode === 'reject') {
+              setTimeout(() => {
+                document.body.insertAdjacentHTML('afterbegin', '<div role="alert">この投稿者をブロックできませんでした。もう一度お試しください。</div>')
+              }, 110)
+              return
+            }
+            localStorage.blocked = JSON.stringify([...JSON.parse(localStorage.blocked || '[]'), author])
+            const status = document.createElement('div')
+            status.role = 'status'
+            status.textContent = '@' + author + 'さんをブロックしました'
+            document.body.prepend(status)
           }
           document.body.append(dialog)
           dialog.showModal()
         }
         document.body.append(block)
+      }
+      post.querySelector('[data-testid="caret"]').onclick = () => {
+        if (mode === 'slow') setTimeout(openMenu, 850)
+        else openMenu()
       }
       document.querySelector('main').append(post)
     }
