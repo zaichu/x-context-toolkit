@@ -69,9 +69,9 @@ describe('findBlockMenuItem', () => {
     expect(item?.textContent).toBe('Block @testuser')
   })
 
-  it('識別子しかなく対象が不明なメニュー項目は押さない', () => {
+  it('識別子と操作が合うメニュー項目は対象名がなくても選ぶ', () => {
     document.body.innerHTML = '<div role="menuitem" data-testid="block">ブロック</div>'
-    expect(findBlockMenuItem('testuser')).toBeNull()
+    expect(findBlockMenuItem('testuser')).toBe(document.body.firstElementChild)
   })
 
   it('data-testid付きでも解除ラベルの項目は返さない', () => {
@@ -184,8 +184,13 @@ describe('findBlockConfirmButton', () => {
     document.body.innerHTML = ''
   })
 
-  it('対象が不明な確認ボタンは選ばない', () => {
+  it('識別子と操作が合う確認ボタンは対象名がなくても選ぶ', () => {
     document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
+    expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
+  })
+
+  it('確認画面の読み上げ名だけに別人が書かれていても押さない', () => {
+    document.body.innerHTML = '<div role="dialog" aria-label="Block @bob?"><button>Block</button></div>'
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
@@ -429,31 +434,50 @@ describe('pressBlockConfirmButton', () => {
     expect(click).not.toHaveBeenCalled()
   })
 
-  it.each(['変更なし', '再描画', '別人', '拒否', '成功'])('シートが閉じた後の結果を照合する %s', async (outcome) => {
+  it.each([
+    '',
+    '<div data-testid="toast">更新されました</div>',
+    '<div role="status">Changes recorded</div>',
+    '<div role="alert">お知らせがあります</div>',
+  ])('対象名のない確認画面が閉じて350ms失敗がなければ完了する %s', async (notice) => {
     vi.useFakeTimers()
-    document.body.innerHTML = `
-      <div role="alert">古いエラー</div>
-      <button data-testid="unblock">Unblock @alice</button>
-      <div role="dialog">Block @alice?<button>Block</button></div>
-    `
+    document.body.innerHTML = '<div role="alert">古いエラー</div><div role="dialog"><button>Block</button></div>'
+    const button = document.querySelector('button')!
+    button.onclick = () => {
+      setTimeout(() => {
+        button.parentElement!.remove()
+        document.body.insertAdjacentHTML('beforeend', notice)
+      }, 1_900)
+    }
+    const done = vi.fn()
+    const result = pressBlockConfirmButton(button, 'alice').then(done)
+    await vi.advanceTimersByTimeAsync(2_249)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await result
+    expect(done).toHaveBeenCalledWith(true)
+  })
+
+  it.each([
+    ['role="alert"', '通信に失敗しました'],
+    ['role="status"', 'ブロックできませんでした'],
+    ['data-testid="toast"', 'もう一度お試しください'],
+    ['role="status"', 'An error occurred'],
+    ['role="alert"', 'Block failed'],
+    ['data-testid="toast"', 'Please try again'],
+    ['role="status"', 'Something went wrong'],
+  ])('閉じた後に新しい失敗表示を検出する %s %s', async (attribute, message) => {
+    vi.useFakeTimers()
+    document.body.innerHTML = `<div ${attribute}>お知らせ</div><div role="dialog">Block @alice?<button>Block</button></div>`
     const button = findBlockConfirmButton('alice')!
     button.onclick = () => {
       button.parentElement!.remove()
-      if (outcome === '変更なし') return
-      if (outcome === '再描画') {
-        const stale = document.querySelector('[data-testid="unblock"]')!
-        stale.replaceWith(stale.cloneNode(true))
-        return
-      }
-      const user = outcome === '別人' ? 'alice2' : 'alice'
-      document.body.insertAdjacentHTML('beforeend', `<div role="status">@${user}さんをブロックしました</div>`)
-      if (outcome === '拒否') {
-        setTimeout(() => { document.querySelector('[role="alert"]')!.textContent = '通信に失敗しました' }, 110)
-      }
+      setTimeout(() => { document.body.firstElementChild!.textContent = message }, 110)
     }
-    const result = pressBlockConfirmButton(button, 'alice')
-    await vi.runAllTimersAsync()
-    await expect(result).resolves.toBe(outcome === '成功')
+    const done = vi.fn()
+    void pressBlockConfirmButton(button, 'alice').then(done)
+    await vi.advanceTimersByTimeAsync(110)
+    expect(done).toHaveBeenCalledWith(false)
   })
 
   it('確認後に対象の操作が解除に変わったら成功する', async () => {
@@ -491,6 +515,18 @@ describe('pressBlockConfirmButton', () => {
       document.body.innerHTML = '<div role="dialog">@alice<div role="alert">通信エラー</div></div>'
     }
     await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+  })
+
+  it('対象名のない送信中の確認画面に置き換わっても完了にしない', async () => {
+    vi.useFakeTimers()
+    document.body.innerHTML = '<div role="dialog"><button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    button.onclick = () => {
+      document.body.innerHTML = '<div role="dialog"><button data-testid="confirmationSheetConfirm" disabled></button></div>'
+    }
+    const result = pressBlockConfirmButton(button, 'alice')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toBe(false)
   })
 
   it('ボタンがdisabled化してもシートが残れば成功にしない', async () => {
@@ -531,7 +567,7 @@ describe('pressBlockConfirmButton', () => {
     await expect(result).resolves.toBe(false)
   })
 
-  it('シートが無い場合もボタンが消えただけでは成功にしない', async () => {
+  it('シートが無い場合も確認ボタンが消えて失敗表示がなければ完了する', async () => {
     vi.useFakeTimers()
     const confirmButton = document.createElement('button')
     confirmButton.textContent = 'Block @alice'
@@ -543,6 +579,6 @@ describe('pressBlockConfirmButton', () => {
 
     const result = pressBlockConfirmButton(confirmButton, 'alice')
     await vi.runAllTimersAsync()
-    await expect(result).resolves.toBe(false)
+    await expect(result).resolves.toBe(true)
   })
 })

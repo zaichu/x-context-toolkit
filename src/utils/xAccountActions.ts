@@ -96,7 +96,7 @@ export const findBlockMenuItem = (username: string): HTMLElement | null => {
   const target = `@${username.toLowerCase()}`
   for (const item of document.querySelectorAll<HTMLElement>('[data-testid="block"], [role="menuitem"]')) {
     const text = item.textContent.toLowerCase()
-    if (matchesTarget(text, target, false) && canPressBlock(item, target)) return item
+    if (matchesTarget(text, target, item.dataset.testid === 'block') && canPressBlock(item, target)) return item
   }
   return null
 }
@@ -108,11 +108,13 @@ const confirmationText = (node: Node): string => {
   return Array.from(node.childNodes, confirmationText).join('')
 }
 
+const matchesSheetTarget = (sheet: Element, target: string): boolean =>
+  matchesTarget(confirmationText(sheet).toLowerCase(), target, true) &&
+  matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)
+
 const isBlockConfirmButton = (button: HTMLButtonElement, username: string): boolean => {
-  const targetMention = `@${username}`.toLowerCase()
-  if (!canPressBlock(button, targetMention)) return false
-  const sheet = button.closest(DIALOG_SELECTOR) ?? button
-  return matchesTarget(confirmationText(sheet).toLowerCase(), targetMention, false)
+  const target = `@${username.toLowerCase()}`
+  return canPressBlock(button, target) && matchesSheetTarget(button.closest(DIALOG_SELECTOR) ?? button, target)
 }
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
@@ -149,63 +151,56 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   return xConfirmButton
 }
 
-const RESULT_SELECTOR = '[role="alert"], [role="status"], [data-testid="toast"], [data-testid="unblock"]'
+const NOTICE_SELECTOR = '[role="alert"], [role="status"], [data-testid="toast"]'
+const FAILURE_PATTERN = /失敗|できません|もう一度|エラー|\b(?:error|failed|try again|something went wrong)\b/i
 const ERROR_GRACE_MS = 350
 
-const readResults = () => {
-  const results = new Map<HTMLElement, string>()
-  for (const node of document.querySelectorAll<HTMLElement>(RESULT_SELECTOR)) {
-    const text = (node.getAttribute('aria-label') || node.textContent).toLowerCase().trim()
-    if (text && isAvailable(node)) results.set(node, text)
+const readFailures = () => {
+  const failures = new Map<HTMLElement, string>()
+  for (const node of document.querySelectorAll<HTMLElement>(NOTICE_SELECTOR)) {
+    const text = `${node.textContent} ${node.getAttribute('aria-label') ?? ''}`.trim()
+    if (FAILURE_PATTERN.test(text.replace(/@[a-z0-9_]+/gi, '')) && isAvailable(node)) failures.set(node, text)
   }
-  return results
+  return failures
 }
 
-const confirmsBlock = (node: HTMLElement, text: string, target: string) => {
-  if (!matchesTarget(text, target, false)) return false
-  const label = text.replace(target, '').trim()
-  return node.dataset.testid === 'unblock'
-    ? /^(?:unblock|(?:さん)?のブロックを解除)$/.test(label)
-    : /^(?:you(?:['’]ve)? blocked|(?:さん)?をブロックしました)[.!。！]?$/.test(label)
-}
-
-export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
-  if (findBlockConfirmButton(username) !== confirmButton) return Promise.resolve(false)
-  const previous = readResults()
-  const previousTexts = new Set(previous.values())
-  let closedAt: number | undefined
-  const sheetAtClick = confirmButton.closest(DIALOG_SELECTOR)
+const hasBlockConfirmation = (username: string): boolean => {
+  if (findBlockConfirmButton(username)) return true
   const target = `@${username.toLowerCase()}`
+  for (const sheet of document.querySelectorAll(DIALOG_SELECTOR)) {
+    if (!matchesSheetTarget(sheet, target)) continue
+    const hasBlockButton = Array.from(sheet.querySelectorAll('button')).some(button =>
+      isBlockAction(button.textContent.toLowerCase(), target),
+    )
+    if (hasBlockButton || sheet.querySelector('[data-testid="confirmationSheetConfirm"]')) return true
+  }
+  return false
+}
+
+export const pressBlockConfirmButton = async (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
+  if (findBlockConfirmButton(username) !== confirmButton) return false
+  const previous = readFailures()
+  const hasNewFailure = () => {
+    for (const [node, text] of readFailures()) {
+      if (previous.get(node) !== text) return true
+    }
+    return false
+  }
+  const sheet = confirmButton.closest(DIALOG_SELECTOR)
+  const isOpen = () => sheet?.isConnected || confirmButton.isConnected || hasBlockConfirmation(username)
+  const options = {
+    pollIntervalMs: 50,
+    observeTarget: document,
+    observeOptions: { childList: true, subtree: true, characterData: true },
+  }
+
   confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-  return waitForCondition<boolean>(
-    () => {
-      let blocked = false
-      for (const [node, text] of readResults()) {
-        if (previous.get(node) === text) continue
-        if (confirmsBlock(node, text, target)) {
-          if (!previousTexts.has(text)) blocked = true
-        } else if (node.matches('[role="alert"], [data-testid="toast"]') || /失敗|できません|error|failed/.test(text)) {
-          return false
-        }
-      }
-      if (sheetAtClick?.isConnected || confirmButton.isConnected || findBlockConfirmButton(username)) return undefined
-      for (const sheet of document.querySelectorAll(DIALOG_SELECTOR)) {
-        const text = confirmationText(sheet).toLowerCase()
-        const hasBlockButton = Array.from(sheet.querySelectorAll('button')).some(button =>
-          isBlockAction(button.textContent.toLowerCase(), target),
-        )
-        if (!matchesTarget(text, target, hasBlockButton)) continue
-        if (sheet.querySelector('[role="alert"]')) return false
-        if (hasBlockButton || sheet.querySelector('[data-testid="confirmationSheetConfirm"]')) return undefined
-      }
-      closedAt ??= performance.now()
-      return blocked && performance.now() - closedAt >= ERROR_GRACE_MS ? true : undefined
-    },
-    {
-      timeoutMs: 2_000,
-      pollIntervalMs: 50,
-      observeTarget: document,
-      observeOptions: { childList: true, subtree: true, characterData: true },
-    },
-  ).then((blocked) => blocked === true).catch(() => false)
+  const closed = await waitForCondition(() => {
+    if (hasNewFailure()) return false
+    return isOpen() ? undefined : true
+  }, { ...options, timeoutMs: 2_000 })
+  if (!closed) return false
+
+  const failed = await waitForCondition(() => hasNewFailure() || undefined, { ...options, timeoutMs: ERROR_GRACE_MS })
+  return !failed && !isOpen()
 }
