@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest'
 import muteTabsSource from './muteTabs.ts?raw'
 import muteFormSource from './muteForm.ts?raw'

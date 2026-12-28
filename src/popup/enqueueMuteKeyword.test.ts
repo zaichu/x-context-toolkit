@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { EnqueueResult } from '../background/muteQueue'
 import { enqueueMuteKeyword } from './enqueueMuteKeyword'

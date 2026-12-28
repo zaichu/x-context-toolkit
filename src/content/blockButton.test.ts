@@ -340,6 +340,13 @@ describe('observeTweetArticles', () => {
   })
 })
 
+const clickAndWaitForFailure = async (button: HTMLButtonElement) => {
+  vi.useFakeTimers()
+  button.click()
+  await vi.runAllTimersAsync()
+  expect(button.disabled).toBe(false)
+}
+
 describe('ブロックボタンのクリック挙動', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -516,12 +523,7 @@ describe('ブロックボタンのクリック挙動', () => {
       document.body.appendChild(menuItem)
     })
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
-    await vi.waitFor(
-      () => expect(button.disabled).toBe(false),
-      { timeout: 5000 },
-    )
+    await clickAndWaitForFailure(button)
 
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
@@ -582,8 +584,7 @@ describe('ブロックボタンのクリック挙動', () => {
       }
     })
 
-    buttonA.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(() => expect(buttonA.disabled).toBe(false))
+    await clickAndWaitForFailure(buttonA)
 
     expect(wrongMenuClickSpy).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledWith(
@@ -616,8 +617,7 @@ describe('ブロックボタンのクリック挙動', () => {
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await clickAndWaitForFailure(button)
 
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
@@ -633,11 +633,7 @@ describe('ブロックボタンのクリック挙動', () => {
 
     appendMenuAndPersistentDialog(article)
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(
-      () => expect(button.disabled).toBe(false),
-      { timeout: 5000 },
-    )
+    await clickAndWaitForFailure(button)
 
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
@@ -657,11 +653,7 @@ describe('ブロックボタンのクリック挙動', () => {
       confirmButton.disabled = true
     })
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(
-      () => expect(button.disabled).toBe(false),
-      { timeout: 5000 },
-    )
+    await clickAndWaitForFailure(button)
 
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
@@ -688,11 +680,7 @@ describe('ブロックボタンのクリック挙動', () => {
       dialog.appendChild(error)
     })
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(
-      () => expect(button.disabled).toBe(false),
-      { timeout: 5000 },
-    )
+    await clickAndWaitForFailure(button)
 
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
@@ -872,12 +860,10 @@ describe('ブロック失敗のその場表示', () => {
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(() => expect(button.disabled).toBe(false))
+    await clickAndWaitForFailure(button)
 
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
-    expect(button.disabled).toBe(false)
   })
 
   it('失敗後に再試行して成功できる', async () => {
@@ -887,8 +873,8 @@ describe('ブロック失敗のその場表示', () => {
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    await vi.waitFor(() => expect(button.textContent).toBe('⚠️'))
+    await clickAndWaitForFailure(button)
+    expect(button.textContent).toBe('⚠️')
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
@@ -905,11 +891,9 @@ describe('ブロック失敗のその場表示', () => {
       confirmButton.addEventListener('click', () => confirmButton.remove())
     })
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
-    await vi.waitFor(() => {
-      expect(button.textContent).toBe('✅')
-    })
+    button.click()
+    await vi.runAllTimersAsync()
+    expect(button.textContent).toBe('✅')
     expect(button.disabled).toBe(true)
   })
 

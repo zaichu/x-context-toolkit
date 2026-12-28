@@ -15,6 +15,28 @@ const test = base.extend({
 
 const keyword = '試験用キーワード'
 
+test('ポップアップで前後の空白を除いた100文字を欠けずに保存する', async ({ context, page }) => {
+  await mockX(context)
+  await page.goto(listUrl)
+  const popup = await openPopup(context)
+  const word = 'あ'.repeat(99) + 'ん'
+  await submitKeyword(popup, ` ${word} `)
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.words || '[]').length)).toBe(1)
+  expect(await page.evaluate(value => JSON.parse(localStorage.words)[0] === value, word)).toBe(true)
+})
+
+test('ポップアップで101文字は受け付けず、入力を残してエラーを表示する', async ({ context, page }) => {
+  await mockX(context)
+  await page.goto(listUrl)
+  const popup = await openPopup(context)
+  const input = popup.getByRole('textbox')
+  await input.fill('あ'.repeat(101))
+  await popup.getByRole('button').click()
+  await expect(popup.getByRole('alert')).toBeVisible()
+  expect((await input.inputValue()).length).toBe(101)
+  expect(await page.evaluate(() => JSON.parse(localStorage.words || '[]').length)).toBe(0)
+})
+
 for (const layout of ['form', 'separate'] as const) {
   test(`${layout} / ポップアップから裏のタブで保存し、そのタブを閉じる`, async ({ context, page }) => {
     await mockX(context, layout)
