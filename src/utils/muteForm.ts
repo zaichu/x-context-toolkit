@@ -57,6 +57,7 @@ const SELECTORS = {
   keywordInput: 'input[name="keyword"]',
   // 追加ボタン
   addButton: 'button[data-testid="settingsDetailSave"]',
+  container: '[data-testid="primaryColumn"]',
 }
 
 // DOM操作でミュートキーワードを入力・追加
@@ -150,11 +151,12 @@ const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | unde
     .filter(button => (!button.form || button.form === form) && isUsableButton(button))
   if (identified.length > 1) return null
   if (identified.length === 1) return identified[0]
-  if (!form) return undefined
 
-  const candidates = Array.from(form.elements).filter((button): button is HTMLButtonElement =>
-    button instanceof HTMLButtonElement && isUsableButton(button) &&
-    (button.getAttribute('type') === 'submit' || hasSaveLabel(button)),
+  const controls = form?.elements ?? input.closest(SELECTORS.container)?.querySelectorAll('button')
+  if (!controls) return undefined
+  const candidates = Array.from(controls).filter((button): button is HTMLButtonElement =>
+    button instanceof HTMLButtonElement && button.form === form && isUsableButton(button) &&
+    ((form !== null && button.getAttribute('type') === 'submit') || hasSaveLabel(button)),
   )
   return candidates.length > 1 ? null : candidates[0]
 }

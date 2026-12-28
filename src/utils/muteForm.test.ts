@@ -539,52 +539,50 @@ describe('fillMuteKeywordForm', () => {
       await expect(result).resolves.toEqual({ success: false })
     })
 
-  it('formが無い場合はprimaryColumn内に保存ボタンが1つでも押さない', async () => {
+  it.each(['保存', 'Save'])('formがない場合は同じprimaryColumn内の有効な「%s」だけを1回押す', async label => {
+    vi.useFakeTimers()
     document.body.innerHTML = `
       <div data-testid="primaryColumn">
         <input name="keyword" />
-        <button type="submit">保存</button>
+        <button type="button" data-testid="changed">${label}</button>
+        <button disabled>保存</button>
+        <button aria-disabled="true">Save</button>
+        <form><button type="button">保存</button></form>
       </div>
+      <button type="button">Save</button>
     `
-    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
-    const button = document.querySelector('button[type="submit"]') as HTMLButtonElement
-    makeVisible(input)
-    makeVisible(button)
+    makeVisible(document.querySelector('input')!)
+    const clicks = vi.fn()
+    document.querySelectorAll('button').forEach(button => {
+      makeVisible(button)
+      button.onclick = () => clicks(button)
+    })
 
-    let clicked = false
-    button.addEventListener('click', (event) => { event.preventDefault(); clicked = true })
-
-    vi.useFakeTimers()
-    const resultPromise = fillMuteKeywordForm('テスト')
+    const result = fillMuteKeywordForm('テスト')
     await vi.runAllTimersAsync()
-    const result = await resultPromise
-
-    expect(clicked).toBe(false)
-    expect(result).toEqual({ success: false })
+    await result
+    expect(clicks).toHaveBeenCalledOnce()
+    expect(clicks).toHaveBeenCalledWith(document.querySelector('[data-testid="changed"]'))
   })
 
-  it('formが無い場合に保存ボタン候補が複数あるときは誤操作せずsuccess:falseで解決する', async () => {
-    document.body.innerHTML = `
-      <div data-testid="primaryColumn">
-        <input name="keyword" />
-        <button type="submit">保存</button>
-        <button type="submit">保存</button>
-      </div>
-    `
-    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
-    const buttons = Array.from(document.querySelectorAll('button[type="submit"]')) as HTMLButtonElement[]
-    makeVisible(input)
-    buttons.forEach((button) => makeVisible(button))
-
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
+  it.each([
+    '<button type="submit">保存</button><button type="button">Save</button>',
+    '<button type="submit">一時保存</button>',
+    '<form id="other"></form><button form="other" type="button">Save</button>',
+  ])('formがない場合に保存先を一意に特定できなければ押さない (%s)', async html => {
     vi.useFakeTimers()
-    const resultPromise = fillMuteKeywordForm('テスト')
-    await vi.runAllTimersAsync()
-    const result = await resultPromise
+    document.body.innerHTML = `<div data-testid="primaryColumn"><input name="keyword" />${html}</div>`
+    makeVisible(document.querySelector('input')!)
+    const click = vi.fn()
+    document.querySelectorAll('button').forEach(button => {
+      makeVisible(button)
+      button.onclick = click
+    })
 
-    expect(result.success).toBe(false)
-    consoleErrorSpy.mockRestore()
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
   })
 
   it('aria-disabled="true"の保存ボタンは有効になるまで待ってからクリックする', async () => {
