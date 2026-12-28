@@ -92,11 +92,34 @@ test('保存ボタンがないときは受付後に失敗を通知する', async
     { timeout: 10_000 }).toBe(1)
 })
 
-test('投稿のブロックボタンで選んだ投稿者だけをブロックする', async ({ context, page }) => {
-  await mockX(context)
+for (const layout of ['rename', 'deferred'] as const) {
+  test(`${layout} / Grokの識別子が変わっても各投稿にブロックボタンを1つ置く`, async ({ context, page }) => {
+    await mockX(context, layout)
+    await page.goto('https://x.com/home')
+    for (const post of await page.getByRole('article').all()) {
+      await expect(post.getByRole('button', { name: 'ブロック' })).toHaveCount(1)
+    }
+  })
+}
+
+test('ブロック確認後に拒否されたら再操作できる', async ({ context, page }) => {
+  await mockX(context, 'reject')
   await page.goto('https://x.com/home')
-  const posts = page.getByRole('article')
-  await expect(posts.getByRole('button', { name: 'ブロック' })).toHaveCount(2)
-  await posts.filter({ hasText: '@bob' }).getByRole('button', { name: 'ブロック' }).click()
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(['bob'])
+  const button = page.getByRole('article').nth(1).getByRole('button', { name: 'ブロック' })
+  await button.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(button).toBeEnabled()
+  expect(await page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual([])
 })
+
+for (const layout of ['form', 'slow'] as const) {
+  test(`${layout} / 投稿のブロックボタンで選んだ投稿者だけをブロックする`, async ({ context, page }) => {
+    await mockX(context, layout)
+    await page.goto('https://x.com/home')
+    const posts = page.getByRole('article')
+    await expect(posts.getByRole('button', { name: 'ブロック' })).toHaveCount(2)
+    await posts.filter({ hasText: '@bob' }).getByRole('button', { name: 'ブロック' }).click()
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(['bob'])
+    await expect(page.getByTestId('block')).toHaveCount(0)
+  })
+}

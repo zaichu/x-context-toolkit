@@ -32,6 +32,10 @@ const buildTweetArticle = (username: string, withCaret = true): HTMLElement => {
   return article
 }
 
+const showBlocked = (username: string) => {
+  document.body.insertAdjacentHTML('beforeend', `<div role="status">@${username}さんをブロックしました</div>`)
+}
+
 const stubSendMessage = () => {
   const sendMessage = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('chrome', { runtime: { sendMessage } })
@@ -65,6 +69,12 @@ describe('extractTweetAuthorUsername', () => {
     article.setAttribute('data-testid', 'tweet')
     document.body.appendChild(article)
 
+    expect(extractTweetAuthorUsername(article)).toBeNull()
+  })
+
+  it('再描画中に投稿者リンクが食い違っていたら特定しない', () => {
+    const article = buildTweetArticle('alice')
+    article.querySelector('a')!.href = '/bob'
     expect(extractTweetAuthorUsername(article)).toBeNull()
   })
 })
@@ -114,6 +124,18 @@ describe('insertBlockButton / hasBlockButton', () => {
 
     expect(second).toBeNull()
     expect(article.querySelectorAll('.block-button')).toHaveLength(1)
+  })
+
+  it('識別子がない場合は同じ投稿の見えるGrok候補が一つのときだけ使う', () => {
+    const article = buildTweetArticle('alice')
+    const other = document.createElement('button')
+    other.textContent = 'Grok'
+    article.querySelector('[role="group"] div')!.append(other)
+    article.append(buildTweetArticle('bob'))
+    document.body.append(article)
+    expect(insertBlockButton(article)).toBeNull()
+    other.hidden = true
+    expect(insertBlockButton(article)).not.toBeNull()
   })
 
   it('アクション列が見つからない場合は挿入しない', () => {
@@ -178,6 +200,13 @@ describe('insertBlockButton / hasBlockButton', () => {
     expect(insertBlockButton(outer)).toBeNull()
   })
 
+  it('識別子がGrokのアイコンにあるときはボタンの外に置く', () => {
+    const article = buildTweetArticle('alice')
+    const grok = article.querySelector('button')!
+    grok.innerHTML = '<span data-testid="Grok"></span>'
+    expect(insertBlockButton(article)?.parentElement).toBe(grok.parentElement)
+  })
+
   it('Grok領域がまだ生成されていない場合は下部アクション列へフォールバックしない', () => {
     const article = buildTweetArticle('testuser')
     article.querySelector('.tweet-header-actions')?.remove()
@@ -229,10 +258,13 @@ describe('ブロックボタンの状態別スタイル', () => {
 
       const confirmButton = document.createElement('button')
       confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
+      confirmButton.textContent = 'Block @testuser'
       document.body.appendChild(confirmButton)
 
-      confirmButton.addEventListener('click', () => confirmButton.remove())
+      confirmButton.addEventListener('click', () => {
+        confirmButton.remove()
+        showBlocked('testuser')
+      })
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -248,6 +280,23 @@ describe('ブロックボタンの状態別スタイル', () => {
 describe('observeTweetArticles', () => {
   afterEach(() => {
     document.body.innerHTML = ''
+  })
+
+  it('読み上げ名だけが後から付いても挿入する', async () => {
+    const article = buildTweetArticle('alice')
+    const grok = article.querySelector('button')!
+    grok.removeAttribute('aria-label')
+    grok.textContent = '✦'
+    document.body.append(article)
+    const observer = observeTweetArticles()
+    try {
+      expect(hasBlockButton(article)).toBe(false)
+      grok.setAttribute('aria-label', 'Grok')
+      await Promise.resolve()
+      expect(hasBlockButton(article)).toBe(true)
+    } finally {
+      observer.disconnect()
+    }
   })
 
   it('既存のarticleへ初期スキャンでボタンを挿入する', () => {
@@ -363,11 +412,12 @@ describe('ブロックボタンのクリック挙動', () => {
 
     const confirmButton = document.createElement('button')
     confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-    confirmButton.textContent = 'Block'
+    confirmButton.textContent = `Block @${username}`
     menuItem.addEventListener('click', () => {
       document.body.appendChild(confirmButton)
       confirmButton.addEventListener('click', () => {
         confirmButton.remove()
+        showBlocked(username)
       })
     })
 
@@ -389,7 +439,7 @@ describe('ブロックボタンのクリック挙動', () => {
       dialog.setAttribute('role', 'alertdialog')
       const confirmButton = document.createElement('button')
       confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
+      confirmButton.textContent = 'Block @testuser'
       dialog.appendChild(confirmButton)
       menuItem.addEventListener('click', () => {
         document.body.appendChild(dialog)
@@ -459,7 +509,7 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(confirmedBeforePaint).toBe(true)
   })
 
-  it('公式メニューが40ms遅れても一度だけ確定する', async () => {
+  it.each([40, 850])('公式メニューが%dms遅れても一度だけ確定する', async (delay) => {
     vi.useFakeTimers()
     const sendMessage = stubSendMessage()
     const article = buildTweetArticle('testuser')
@@ -468,12 +518,38 @@ describe('ブロックボタンのクリック挙動', () => {
     article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
       setTimeout(() => {
         appendGlobalMenuAndConfirm('testuser').confirmButton.addEventListener('click', confirm)
-      }, 40)
+      }, delay)
     })
     insertBlockButton(article)!.click()
     await vi.runAllTimersAsync()
     expect(confirm).toHaveBeenCalledOnce()
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it.each(['メニュー', '確認'])('%sを待つ間に投稿者が変わったら先に進まない', async (stage) => {
+    vi.useFakeTimers()
+    stubSendMessage()
+    const article = buildTweetArticle('alice')
+    document.body.append(article)
+    const click = vi.fn()
+    const changeAuthor = () => {
+      for (const link of article.querySelectorAll('a')) link.href = '/bob'
+    }
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
+      setTimeout(() => {
+        const { menuItem, confirmButton } = appendGlobalMenuAndConfirm('alice')
+        if (stage === 'メニュー') {
+          changeAuthor()
+          menuItem.addEventListener('click', click)
+        } else {
+          menuItem.addEventListener('click', changeAuthor)
+          confirmButton.addEventListener('click', click)
+        }
+      }, 100)
+    })
+    insertBlockButton(article)!.click()
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
   })
 
   it('確認ボタンがメニュー押下より遅れて出現しても待って押す', async () => {
@@ -493,10 +569,11 @@ describe('ブロックボタンのクリック挙動', () => {
         setTimeout(() => {
           const confirmButton = document.createElement('button')
           confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-          confirmButton.textContent = 'Block'
+          confirmButton.textContent = 'Block @testuser'
           document.body.appendChild(confirmButton)
           confirmButton.addEventListener('click', () => {
             confirmButton.remove()
+            showBlocked('testuser')
           })
         }, 10)
       }, { once: true })
@@ -723,10 +800,13 @@ describe('ブロックボタンのクリック挙動', () => {
       const caret = vi.fn()
       article.querySelector('[data-testid="caret"]')!.addEventListener('click', caret)
       appendMenuAndPersistentDialog(article, ({ dialog }) => {
-        setTimeout(() => dialog.remove(), 300)
+        setTimeout(() => {
+          dialog.remove()
+          showBlocked('testuser')
+        }, 300)
       })
       button.click()
-      await vi.advanceTimersByTimeAsync(timing === '完了後' ? 500 : 100)
+      await vi.advanceTimersByTimeAsync(timing === '完了後' ? 800 : 100)
       expect(button.disabled).toBe(true)
       for (const link of article.querySelectorAll('a')) link.href = '/nextuser'
       await vi.advanceTimersByTimeAsync(500)
@@ -885,10 +965,13 @@ describe('ブロック失敗のその場表示', () => {
 
       const confirmButton = document.createElement('button')
       confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block'
+      confirmButton.textContent = 'Block @testuser'
       document.body.appendChild(confirmButton)
 
-      confirmButton.addEventListener('click', () => confirmButton.remove())
+      confirmButton.addEventListener('click', () => {
+        confirmButton.remove()
+        showBlocked('testuser')
+      })
     })
 
     button.click()

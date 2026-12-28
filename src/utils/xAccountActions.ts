@@ -70,7 +70,7 @@ export const extractUsernameFromProfileUrl = (url: string): string | null => {
   return username
 }
 
-const DIALOG_SELECTOR = '[role="alertdialog"], [role="dialog"]'
+const DIALOG_SELECTOR = 'dialog, [role="alertdialog"], [role="dialog"]'
 
 const matchesTarget = (text: string, targetMention: string, allowMissing: boolean): boolean => {
   const mentions = text.match(/@[a-z0-9_]*/g)
@@ -82,31 +82,22 @@ const isBlockAction = (text: string, targetMention: string): boolean => {
   return /^(?:block|(?:さん)?(?:を\s*)?ブロック(?:する)?)$/.test(label)
 }
 
-const isBlockMenuItem = (
-  item: HTMLElement,
-  targetMention: string,
-  source: 'testId' | 'text'
-): boolean => {
-  const text = (item.textContent ?? '').toLowerCase()
-  return matchesTarget(text, targetMention, source === 'testId') && isBlockAction(text, targetMention)
+const isAvailable = (item: HTMLElement): boolean =>
+  !item.closest('[hidden], [aria-hidden="true"], [aria-disabled="true"], :disabled') &&
+  item.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false
+
+const canPressBlock = (item: HTMLElement, target: string): boolean => {
+  const label = item.getAttribute('aria-label')?.trim().toLowerCase()
+  if (label && (!matchesTarget(label, target, true) || !isBlockAction(label, target))) return false
+  return item.dataset.testid !== 'unblock' && isBlockAction(item.textContent.toLowerCase(), target) && isAvailable(item)
 }
 
-// 開いているメニュー内から対象ユーザーのブロック項目を検索する
 export const findBlockMenuItem = (username: string): HTMLElement | null => {
-  const targetMention = `@${username}`.toLowerCase()
-  const testIdItem = document.querySelector<HTMLElement>('[data-testid="block"]')
-  if (testIdItem && isBlockMenuItem(testIdItem, targetMention, 'testId')) {
-    return testIdItem
+  const target = `@${username.toLowerCase()}`
+  for (const item of document.querySelectorAll<HTMLElement>('[data-testid="block"], [role="menuitem"]')) {
+    const text = item.textContent.toLowerCase()
+    if (matchesTarget(text, target, false) && canPressBlock(item, target)) return item
   }
-
-  const items = document.querySelectorAll<HTMLElement>('[role="menuitem"]')
-
-  for (const item of items) {
-    if (isBlockMenuItem(item, targetMention, 'text')) {
-      return item
-    }
-  }
-
   return null
 }
 
@@ -119,14 +110,14 @@ const confirmationText = (node: Node): string => {
 
 const isBlockConfirmButton = (button: HTMLButtonElement, username: string): boolean => {
   const targetMention = `@${username}`.toLowerCase()
-  if (button.disabled || !isBlockAction((button.textContent ?? '').toLowerCase(), targetMention)) return false
+  if (!canPressBlock(button, targetMention)) return false
   const sheet = button.closest(DIALOG_SELECTOR) ?? button
-  return matchesTarget(confirmationText(sheet).toLowerCase(), targetMention, true)
+  return matchesTarget(confirmationText(sheet).toLowerCase(), targetMention, false)
 }
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
   const testIdButton = document.querySelector<HTMLButtonElement>(
-    '[data-testid="confirmationSheetConfirm"]'
+    'button[data-testid="confirmationSheetConfirm"]'
   )
   if (testIdButton && isBlockConfirmButton(testIdButton, username)) {
     return testIdButton
@@ -145,7 +136,7 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
     XPathResult.FIRST_ORDERED_NODE_TYPE,
     null
   ).singleNodeValue
-  if (!(xConfirmButton instanceof HTMLButtonElement) || xConfirmButton.disabled) return null
+  if (!(xConfirmButton instanceof HTMLButtonElement) || !isAvailable(xConfirmButton)) return null
   if (xConfirmButton.textContent?.trim() || xConfirmButton.getAttribute('aria-label')?.trim()) return null
   const sheet = xConfirmButton.closest(DIALOG_SELECTOR)
   if (!sheet) return null
@@ -158,23 +149,46 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   return xConfirmButton
 }
 
-const CONFIRM_CLOSE_TIMEOUT_MS = 2_000
-const CONFIRM_CLOSE_POLL_MS = 50
+const RESULT_SELECTOR = '[role="alert"], [role="status"], [data-testid="toast"], [data-testid="unblock"]'
+const ERROR_GRACE_MS = 350
+
+const readResults = () => {
+  const results = new Map<HTMLElement, string>()
+  for (const node of document.querySelectorAll<HTMLElement>(RESULT_SELECTOR)) {
+    const text = (node.getAttribute('aria-label') || node.textContent).toLowerCase().trim()
+    if (text && isAvailable(node)) results.set(node, text)
+  }
+  return results
+}
+
+const confirmsBlock = (node: HTMLElement, text: string, target: string) => {
+  if (!matchesTarget(text, target, false)) return false
+  const label = text.replace(target, '').trim()
+  return node.dataset.testid === 'unblock'
+    ? /^(?:unblock|(?:さん)?のブロックを解除)$/.test(label)
+    : /^(?:you(?:['’]ve)? blocked|(?:さん)?をブロックしました)[.!。！]?$/.test(label)
+}
 
 export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
-  const valid = confirmButton.textContent?.trim()
-    ? isBlockConfirmButton(confirmButton, username)
-    : findBlockConfirmButton(username) === confirmButton
-  if (!valid) return Promise.resolve(false)
+  if (findBlockConfirmButton(username) !== confirmButton) return Promise.resolve(false)
+  const previous = readResults()
+  const previousTexts = new Set(previous.values())
+  let closedAt: number | undefined
   const sheetAtClick = confirmButton.closest(DIALOG_SELECTOR)
   const target = `@${username.toLowerCase()}`
   confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   return waitForCondition<boolean>(
     () => {
-      if (sheetAtClick?.isConnected) {
-        return sheetAtClick.querySelector('[role="alert"]') ? false : undefined
+      let blocked = false
+      for (const [node, text] of readResults()) {
+        if (previous.get(node) === text) continue
+        if (confirmsBlock(node, text, target)) {
+          if (!previousTexts.has(text)) blocked = true
+        } else if (node.matches('[role="alert"], [data-testid="toast"]') || /失敗|できません|error|failed/.test(text)) {
+          return false
+        }
       }
-      if (confirmButton.isConnected) return undefined
+      if (sheetAtClick?.isConnected || confirmButton.isConnected || findBlockConfirmButton(username)) return undefined
       for (const sheet of document.querySelectorAll(DIALOG_SELECTOR)) {
         const text = confirmationText(sheet).toLowerCase()
         const hasBlockButton = Array.from(sheet.querySelectorAll('button')).some(button =>
@@ -184,13 +198,14 @@ export const pressBlockConfirmButton = (confirmButton: HTMLButtonElement, userna
         if (sheet.querySelector('[role="alert"]')) return false
         if (hasBlockButton || sheet.querySelector('[data-testid="confirmationSheetConfirm"]')) return undefined
       }
-      return findBlockConfirmButton(username) ? undefined : true
+      closedAt ??= performance.now()
+      return blocked && performance.now() - closedAt >= ERROR_GRACE_MS ? true : undefined
     },
     {
-      timeoutMs: CONFIRM_CLOSE_TIMEOUT_MS,
-      pollIntervalMs: CONFIRM_CLOSE_POLL_MS,
+      timeoutMs: 2_000,
+      pollIntervalMs: 50,
       observeTarget: document,
-      observeOptions: { childList: true, subtree: true },
+      observeOptions: { childList: true, subtree: true, characterData: true },
     },
-  ).then((closed) => closed === true).catch(() => false)
+  ).then((blocked) => blocked === true).catch(() => false)
 }

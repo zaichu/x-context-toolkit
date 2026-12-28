@@ -69,9 +69,9 @@ describe('findBlockMenuItem', () => {
     expect(item?.textContent).toBe('Block @testuser')
   })
 
-  it('X公式のdata-testid付きブロック項目を直接選ぶ', () => {
+  it('識別子しかなく対象が不明なメニュー項目は押さない', () => {
     document.body.innerHTML = '<div role="menuitem" data-testid="block">ブロック</div>'
-    expect(findBlockMenuItem('testuser')?.dataset.testid).toBe('block')
+    expect(findBlockMenuItem('testuser')).toBeNull()
   })
 
   it('data-testid付きでも解除ラベルの項目は返さない', () => {
@@ -121,6 +121,13 @@ describe('findBlockMenuItem', () => {
     document.body.innerHTML = '<div role="menuitem" data-testid="block">Follow @blocknews</div>'
     expect(findBlockMenuItem('blocknews')).toBeNull()
   })
+
+  it.each(['aria-label="Block @bob"', 'aria-label="Unblock @alice"', 'data-testid="unblock"'])(
+    '再描画で表示と操作が食い違う項目は選ばない %s', (attribute) => {
+      document.body.innerHTML = `<div role="menuitem" ${attribute}>Block @alice</div>`
+      expect(findBlockMenuItem('alice')).toBeNull()
+    },
+  )
 
   it('日本語表記の項目も対象にする', () => {
     document.body.innerHTML = `
@@ -177,9 +184,14 @@ describe('findBlockConfirmButton', () => {
     document.body.innerHTML = ''
   })
 
-  it('data-testidで確認ボタンを見つける', () => {
+  it('対象が不明な確認ボタンは選ばない', () => {
     document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
-    expect(findBlockConfirmButton('alice')).not.toBeNull()
+    expect(findBlockConfirmButton('alice')).toBeNull()
+  })
+
+  it('別人のネイティブダイアログを選ばない', () => {
+    document.body.innerHTML = '<dialog open>Block @bob?<button data-testid="confirmationSheetConfirm">Block</button></dialog>'
+    expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
   it.each(['Unblock', 'ブロック解除', '削除', 'Mute @blocknews', 'Cancel block', ''])(
@@ -197,6 +209,7 @@ describe('findBlockConfirmButton', () => {
   it('testidがない場合はダイアログ内のブロックボタンをテキストで見つける', () => {
     document.body.innerHTML = `
       <div role="alertdialog">
+        Block @alice?
         <button>Cancel</button>
         <button>Block</button>
       </div>
@@ -262,10 +275,10 @@ describe('findBlockConfirmButton', () => {
           </div>
         </div></div></div></div></div></div>
       </div>
-      <div role="alertdialog">
+      <div role="alertdialog">Block @alice?
         <button id="text-confirm">Block</button>
       </div>
-      <button id="testid-confirm" data-testid="confirmationSheetConfirm">Block</button>
+      <button id="testid-confirm" data-testid="confirmationSheetConfirm">Block @alice</button>
     `
     expect(findBlockConfirmButton('alice')?.id).toBe('testid-confirm')
   })
@@ -285,7 +298,7 @@ describe('findBlockConfirmButton', () => {
           </div>
         </div></div></div></div></div></div>
       </div>
-      <div role="alertdialog">
+      <div role="alertdialog">Block @alice?
         <button id="text-confirm">Block</button>
       </div>
       <button id="testid-confirm" data-testid="confirmationSheetConfirm" disabled>Block</button>
@@ -295,7 +308,7 @@ describe('findBlockConfirmButton', () => {
 
   it('解除ラベルのボタンは選ばず通常のブロックボタンを選ぶ', () => {
     document.body.innerHTML = `
-      <div role="alertdialog">
+      <div role="alertdialog">Block @alice?
         <button>Unblock</button>
         <button id="text-confirm">Block</button>
       </div>
@@ -361,7 +374,7 @@ describe('findBlockConfirmButton', () => {
   it('testidで見つけたときは警告を出さない', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
+      document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block @alice</button>'
       expect(findBlockConfirmButton('alice')).not.toBeNull()
       expect(warn).not.toHaveBeenCalled()
     } finally {
@@ -377,7 +390,7 @@ describe('pressBlockConfirmButton', () => {
   })
 
   it('検索後に確認操作が解除に変わったら押さない', async () => {
-    document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
+    document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block @alice</button>'
     const button = findBlockConfirmButton('alice')!
     const click = vi.fn(() => button.remove())
     button.addEventListener('click', click)
@@ -396,15 +409,64 @@ describe('pressBlockConfirmButton', () => {
     expect(click).not.toHaveBeenCalled()
   })
 
-  it('確認ボタンを押し、押下時に取得したシートが閉じたら成功する', async () => {
+  it('検索後に外された確認ボタンは押さない', async () => {
+    document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    const click = vi.fn()
+    button.onclick = click
+    button.remove()
+    await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it('検索後に読み上げ名の操作が解除に変わったら押さない', async () => {
+    document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
+    const button = findBlockConfirmButton('alice')!
+    const click = vi.fn(() => button.parentElement!.remove())
+    button.onclick = click
+    button.setAttribute('aria-label', 'Unblock @alice')
+    await expect(pressBlockConfirmButton(button, 'alice')).resolves.toBe(false)
+    expect(click).not.toHaveBeenCalled()
+  })
+
+  it.each(['変更なし', '再描画', '別人', '拒否', '成功'])('シートが閉じた後の結果を照合する %s', async (outcome) => {
+    vi.useFakeTimers()
+    document.body.innerHTML = `
+      <div role="alert">古いエラー</div>
+      <button data-testid="unblock">Unblock @alice</button>
+      <div role="dialog">Block @alice?<button>Block</button></div>
+    `
+    const button = findBlockConfirmButton('alice')!
+    button.onclick = () => {
+      button.parentElement!.remove()
+      if (outcome === '変更なし') return
+      if (outcome === '再描画') {
+        const stale = document.querySelector('[data-testid="unblock"]')!
+        stale.replaceWith(stale.cloneNode(true))
+        return
+      }
+      const user = outcome === '別人' ? 'alice2' : 'alice'
+      document.body.insertAdjacentHTML('beforeend', `<div role="status">@${user}さんをブロックしました</div>`)
+      if (outcome === '拒否') {
+        setTimeout(() => { document.querySelector('[role="alert"]')!.textContent = '通信に失敗しました' }, 110)
+      }
+    }
+    const result = pressBlockConfirmButton(button, 'alice')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toBe(outcome === '成功')
+  })
+
+  it('確認後に対象の操作が解除に変わったら成功する', async () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'alertdialog')
     const confirmButton = document.createElement('button')
     confirmButton.textContent = 'Block'
+    dialog.append('Block @alice?')
     dialog.appendChild(confirmButton)
     document.body.appendChild(dialog)
     confirmButton.addEventListener('click', () => {
       dialog.remove()
+      document.body.insertAdjacentHTML('beforeend', '<button data-testid="unblock">Unblock @alice</button>')
     })
 
     await expect(pressBlockConfirmButton(confirmButton, 'alice')).resolves.toBe(true)
@@ -415,7 +477,7 @@ describe('pressBlockConfirmButton', () => {
     document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
     const button = findBlockConfirmButton('alice')!
     button.onclick = () => {
-      document.body.innerHTML = `<div role="dialog">Block @${user}?<button data-testid="confirmationSheetConfirm" disabled></button></div>`
+      document.body.innerHTML = `<div role="status">You blocked @alice</div><div role="dialog">Block @${user}?<button data-testid="confirmationSheetConfirm" disabled></button></div>`
     }
     const result = pressBlockConfirmButton(button, 'alice')
     await vi.runAllTimersAsync()
@@ -436,7 +498,7 @@ describe('pressBlockConfirmButton', () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'alertdialog')
     const confirmButton = document.createElement('button')
-    confirmButton.textContent = 'Block'
+    confirmButton.textContent = 'Block @alice'
     dialog.appendChild(confirmButton)
     document.body.appendChild(dialog)
     confirmButton.addEventListener('click', () => {
@@ -453,7 +515,7 @@ describe('pressBlockConfirmButton', () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'alertdialog')
     const confirmButton = document.createElement('button')
-    confirmButton.textContent = 'Block'
+    confirmButton.textContent = 'Block @alice'
     dialog.appendChild(confirmButton)
     document.body.appendChild(dialog)
     confirmButton.addEventListener('click', () => {
@@ -469,14 +531,18 @@ describe('pressBlockConfirmButton', () => {
     await expect(result).resolves.toBe(false)
   })
 
-  it('シートが無い場合はボタンが消え確認ボタンが残らなければ成功する', async () => {
+  it('シートが無い場合もボタンが消えただけでは成功にしない', async () => {
+    vi.useFakeTimers()
     const confirmButton = document.createElement('button')
-    confirmButton.textContent = 'Block'
+    confirmButton.textContent = 'Block @alice'
+    confirmButton.dataset.testid = 'confirmationSheetConfirm'
     document.body.appendChild(confirmButton)
     confirmButton.addEventListener('click', () => {
       confirmButton.remove()
     })
 
-    await expect(pressBlockConfirmButton(confirmButton, 'alice')).resolves.toBe(true)
+    const result = pressBlockConfirmButton(confirmButton, 'alice')
+    await vi.runAllTimersAsync()
+    await expect(result).resolves.toBe(false)
   })
 })
