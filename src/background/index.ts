@@ -1,16 +1,15 @@
 // バックグラウンドサービスワーカー
 import { addMuteKeywordToX } from '../utils/muteTabs'
-import { createMuteQueue, truncateForNotification } from './muteQueue'
+import { createMuteQueue } from './muteQueue'
 
 // ミュートキーワード追加の唯一の所有者。Popup・右クリックはどちらもこのキューへenqueueするだけで、
 // X側への保存はここで直列に行う。モジュールスコープに保持することで、
 // Popupが閉じてonMessageの応答が済んだ後も、処理チェーンはService Worker内で継続する。
 const muteQueue = createMuteQueue({
   addMuteKeywordToX,
-  notifyFailure: async (keyword, unconfirmed) => {
-    const message = unconfirmed ? '保存を確認できませんでした' : '追加に失敗しました'
-    await notifyFailure(`「${truncateForNotification(keyword)}」の${message}`)
-  },
+  notifyFailure: unconfirmed => notifyFailure(unconfirmed
+    ? '保存を確認できませんでした。ミュートキーワードの一覧を確認してください。'
+    : 'ミュートキーワードの追加に失敗しました。Xのミュート一覧を確認してください。'),
 })
 
 // 拡張機能がインストールされた時の処理
@@ -73,7 +72,7 @@ const notifyFailure = async (message: string) => {
       title: 'エラー',
       message
     })
-  } catch (error) {
-    console.error('通知の表示に失敗:', error)
+  } catch {
+    console.error('通知の表示に失敗しました')
   }
 }

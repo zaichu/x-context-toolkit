@@ -124,21 +124,20 @@ describe('background/index', () => {
     expect(notificationsCreate).not.toHaveBeenCalled()
   })
 
-  it('キュー投入後の保存失敗時は40文字に省略した通知を出す', async () => {
+  it.each([18, 59])('%i文字の入力で保存に失敗しても通知に入力を含めない', async (length) => {
     const { messageListeners, notificationsCreate } = setupChrome()
     addMuteKeywordToXMock.mockResolvedValue({ success: false })
     await import('./index')
 
-    const longKeyword = 'あ'.repeat(60)
     const [listener] = messageListeners
-    listener({ action: 'enqueueMuteKeyword', keyword: longKeyword }, {}, vi.fn())
+    listener({ action: 'enqueueMuteKeyword', keyword: '◇'.repeat(length) }, {}, vi.fn())
     await flushMicrotasks()
 
     expect(notificationsCreate).toHaveBeenCalledTimes(1)
     const call = notificationsCreate.mock.calls[0][0] as { message: string }
-    expect(call.message).toContain('あ'.repeat(40))
-    expect(call.message).not.toContain('あ'.repeat(41))
-    expect(call.message).toContain('の追加に失敗しました')
+    expect(JSON.stringify(call)).not.toContain('◇')
+    expect(call.message).toContain('失敗')
+    expect(call.message).toContain('一覧')
   })
 
   it('右クリックはenqueueと同じ関数を使い、受付成功時は通知を出さない', async () => {
@@ -176,7 +175,8 @@ describe('background/index', () => {
 
     expect(notificationsCreate).toHaveBeenCalledOnce()
     const { message } = notificationsCreate.mock.calls[0][0]
-    expect(message).toContain('テスト')
+    expect(message).not.toContain('テスト')
+    expect(message).toContain('一覧')
     expect(message).toContain('保存を確認')
   })
 
@@ -191,7 +191,8 @@ describe('background/index', () => {
 
     expect(notificationsCreate).toHaveBeenCalledTimes(1)
     const call = notificationsCreate.mock.calls[0][0] as { message: string }
-    expect(call.message).toContain('の追加に失敗しました')
+    expect(call.message).not.toContain('テスト')
+    expect(call.message).toContain('失敗')
   })
 
   it('インストール時に右クリックメニューを作り直す', async () => {

@@ -1,7 +1,7 @@
 import type { BrowserContext } from '@playwright/test'
 import { addUrl, listUrl } from './extension.ts'
 
-type Layout = 'form' | 'separate' | 'missing-save' | 'slow' | 'reject' | 'rename' | 'deferred'
+type Layout = 'form' | 'separate' | 'missing-save' | 'renamed-save' | 'list-error' | 'slow' | 'reject' | 'rename' | 'deferred'
 
 export async function mockX(context: BrowserContext, layout: Layout = 'form') {
   await context.route(/^https?:/, route => {
@@ -14,7 +14,7 @@ export async function mockX(context: BrowserContext, layout: Layout = 'form') {
 
 function settings(layout: Layout) {
   const input = '<input name="keyword">'
-  const save = '<button type="button" data-testid="settingsDetailSave" disabled>保存</button>'
+  const save = `<button type="button" data-testid="${layout === 'renamed-save' ? 'changed' : 'settingsDetailSave'}" disabled>保存</button>`
   const controls = layout === 'missing-save' ? input
     : layout === 'separate' ? `<section>${input}</section><footer>${save}</footer>`
     : `<form>${input}${save}</form>`
@@ -34,6 +34,12 @@ function settings(layout: Layout) {
         if (!save) return
         input.oninput = () => save.disabled = !input.value
         save.onclick = () => {
+          localStorage.attempts = Number(localStorage.attempts || 0) + 1
+          if ('${layout}' === 'list-error') {
+            showList()
+            main.insertAdjacentHTML('beforeend', '<div role="alert">保存できませんでした</div>')
+            return
+          }
           localStorage.words = JSON.stringify([...words(), input.value])
           showList()
         }
