@@ -1,4 +1,5 @@
 import { waitForCondition } from './waitForCondition'
+import { createFailureCheck, ERROR_GRACE_MS } from './xNotices'
 import {
   ADD_KEYWORD_LINK_TIMEOUT_MS,
   ADD_MUTE_KEYWORDS_URL,
@@ -28,8 +29,8 @@ export const prepareAndFillMuteKeywordForm = async (keyword: string): Promise<Fi
     const link = await waitForAddKeywordLink()
     if (!link) return { success: false, addLinkMissing: true }
     link.click()
-  } catch (error) {
-    console.error('ミュートキーワード追加リンクの操作エラー:', error)
+  } catch {
+    console.error('ミュートキーワード追加リンクの操作エラー')
     return { success: false }
   }
 
@@ -56,8 +57,7 @@ const SELECTORS = {
   keywordInput: 'input[name="keyword"]',
   // 追加ボタン
   addButton: 'button[data-testid="settingsDetailSave"]',
-  // メインコンテナ
-  container: '[data-testid="primaryColumn"]'
+  container: '[data-testid="primaryColumn"]',
 }
 
 // DOM操作でミュートキーワードを入力・追加
@@ -74,9 +74,7 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
 
     // 追加ボタンが有効になるまで条件待ちしてから取得
     const addButton = await waitForAddButtonEnabled(inputField)
-    if (!addButton) {
-      throw new Error('追加ボタンが見つかりません')
-    }
+    if (!addButton) return { success: false }
 
     if (
       !isMuteKeywordPage() || findKeywordInput() !== inputField ||
@@ -85,11 +83,11 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
       return { success: false }
     }
 
-    const previousAlert = getFormAlert(inputField)
+    const hasNewFailure = createFailureCheck()
     addButton.click()
     const tSaveClicked = performance.now()
 
-    const saved = await waitForSaveToSettle(inputField, keyword, previousAlert)
+    const saved = await waitForSaveToSettle(inputField, keyword, hasNewFailure)
     const tSettled = performance.now()
 
     const timings = {
@@ -102,8 +100,8 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
 
     return { success: true, timings }
 
-  } catch (error) {
-    console.error('フォーム入力エラー:', error)
+  } catch {
+    console.error('フォーム入力エラー')
     return { success: false }
   }
 }
@@ -138,38 +136,29 @@ const findKeywordInput = (): HTMLInputElement | null => {
   return element && element.offsetParent ? element : null
 }
 
-// 表示中かつ有効（disabled/aria-disabled="true"でない）ボタンか
-const isUsableButton = (button: HTMLButtonElement | null): button is HTMLButtonElement => {
-  if (!button) return false
-  if (button.disabled) return false
-  if (button.getAttribute('aria-disabled') === 'true') return false
-  return !!button.offsetParent
-}
-
-// 多言語ラベルの網羅は増やさず、保存/Saveのみで判定する
-const SAVE_LABEL_PATTERN = /save|保存/i
+const isUsableButton = (button: HTMLButtonElement): boolean =>
+  !!button.offsetParent && !button.matches(':disabled') &&
+  !button.closest('[aria-disabled="true"], [inert]') && getComputedStyle(button).visibility === 'visible'
 
 const hasSaveLabel = (button: HTMLButtonElement): boolean => {
-  const ariaLabel = button.getAttribute('aria-label') ?? ''
-  const text = button.textContent ?? ''
-  return SAVE_LABEL_PATTERN.test(ariaLabel) || SAVE_LABEL_PATTERN.test(text)
+  const label = (button.innerText ?? button.textContent).trim() || button.getAttribute('aria-label')?.trim()
+  return label === '保存' || label === 'Save'
 }
 
-const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null => {
+const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | undefined => {
   const form = input.form
-  // 入力欄と保存ボタンを囲む要素は X の画面によって異なるため、専用の識別子は画面全体から探す
-  const saveButtons = Array.from(document.querySelectorAll<HTMLButtonElement>(SELECTORS.addButton))
-    .filter(button => isUsableButton(button) && (!button.form || button.form === form))
-  if (saveButtons.length === 1) return saveButtons[0]
+  const identified = Array.from(document.querySelectorAll<HTMLButtonElement>(SELECTORS.addButton))
+    .filter(button => (!button.form || button.form === form) && isUsableButton(button))
+  if (identified.length > 1) return null
+  if (identified.length === 1) return identified[0]
 
   const controls = form?.elements ?? input.closest(SELECTORS.container)?.querySelectorAll('button')
-  if (!controls) return null
-
+  if (!controls) return undefined
   const candidates = Array.from(controls).filter((button): button is HTMLButtonElement =>
     button instanceof HTMLButtonElement && button.form === form && isUsableButton(button) &&
-    (button.matches(SELECTORS.addButton) || button.getAttribute('type') === 'submit' || (!form && hasSaveLabel(button))),
+    ((form !== null && button.getAttribute('type') === 'submit') || hasSaveLabel(button)),
   )
-  return candidates.length === 1 ? candidates[0] : null
+  return candidates.length > 1 ? null : candidates[0]
 }
 
 // キーワードを入力（ネイティブsetterで一括設定し、input/changeイベントを1回ずつ発火する）
@@ -188,8 +177,8 @@ const setNativeInputValue = (input: HTMLInputElement, value: string) => {
 
 // 追加ボタンが有効になるまで条件待ちする（固定スリープではなく、MutationObserver＋バックストップpollでDOM状態を確認する）
 const waitForAddButtonEnabled = async (input: HTMLInputElement): Promise<HTMLButtonElement | null> => {
-  const button = await waitForCondition<HTMLButtonElement>(
-    () => findAddButton(input) ?? undefined,
+  const button = await waitForCondition<HTMLButtonElement | null>(
+    () => isMuteKeywordPage() ? findAddButton(input) : null,
     {
       timeoutMs: ADD_BUTTON_TIMEOUT_MS,
       pollIntervalMs: 100,
@@ -205,35 +194,35 @@ const waitForAddButtonEnabled = async (input: HTMLInputElement): Promise<HTMLBut
   return button ?? null
 }
 
-const getFormAlert = (input: HTMLInputElement) => {
-  const container = input.form ?? input.closest(SELECTORS.container)
-  return container?.querySelector('[role="alert"]')?.textContent?.trim()
+const waitForSaveToSettle = async (
+  input: HTMLInputElement,
+  keyword: string,
+  hasNewFailure: () => boolean,
+) => {
+  const options = {
+    pollIntervalMs: 50,
+    observeTarget: document,
+    observeOptions: {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['aria-invalid', 'aria-label', 'role', 'data-testid'],
+    },
+  }
+  const currentInput = () => input.isConnected ? input : findKeywordInput()
+  const failed = () => hasNewFailure() || currentInput()?.getAttribute('aria-invalid') === 'true'
+  const returned = await waitForCondition<boolean | null>(() => {
+    if (failed()) return false
+    if (isMuteKeywordsListPage()) return true
+    const current = currentInput()
+    if (!isMuteKeywordPage() || !current) return null
+    if (current !== input && current.value !== keyword) return null
+    return undefined
+  }, { ...options, timeoutMs: SAVE_SETTLE_FALLBACK_TIMEOUT_MS })
+  if (!returned) return returned
+
+  const failure = await waitForCondition(() => failed() || undefined, { ...options, timeoutMs: ERROR_GRACE_MS })
+  if (failure) return false
+  return isMuteKeywordsListPage() ? true : null
 }
-
-const waitForSaveToSettle = (input: HTMLInputElement, keyword: string, previousAlert: string | undefined) =>
-  waitForCondition<boolean | null>(
-    () => {
-      if (isMuteKeywordsListPage()) return true
-      if (!isMuteKeywordPage()) return null
-
-      const current = input.isConnected ? input : findKeywordInput()
-      if (!current) return null
-      const alert = getFormAlert(current)
-      if (current.getAttribute('aria-invalid') === 'true') return false
-      if (alert && (current !== input || alert !== previousAlert)) return false
-      if (current !== input && current.value !== keyword) return null
-      return undefined
-    },
-    {
-      timeoutMs: SAVE_SETTLE_FALLBACK_TIMEOUT_MS,
-      pollIntervalMs: 50,
-      observeTarget: document,
-      observeOptions: {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: ['aria-invalid', 'role'],
-      },
-    },
-  )

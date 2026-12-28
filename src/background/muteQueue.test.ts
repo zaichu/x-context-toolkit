@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
-import { createMuteQueue, truncateForNotification, validateMuteKeyword } from './muteQueue'
+import { createMuteQueue, validateMuteKeyword } from './muteQueue'
 
 // 解決タイミングを外側から制御できるdeferred
 const createDeferred = <T>() => {
@@ -25,20 +25,6 @@ describe('validateMuteKeyword', () => {
 
   it('前後の空白をtrimしたキーワードを返す', () => {
     expect(validateMuteKeyword('  テスト  ')).toEqual({ keyword: 'テスト' })
-  })
-})
-
-describe('truncateForNotification', () => {
-  it('40文字以下はそのまま返す', () => {
-    const keyword = 'あ'.repeat(40)
-    expect(truncateForNotification(keyword)).toBe(keyword)
-  })
-
-  it('41文字以上は40文字に省略し末尾を示す', () => {
-    const keyword = 'あ'.repeat(50)
-    const result = truncateForNotification(keyword)
-    expect(result.length).toBeLessThanOrEqual(41)
-    expect(result.startsWith('あ'.repeat(40))).toBe(true)
   })
 })
 
@@ -172,7 +158,7 @@ describe('createMuteQueue', () => {
     queue.enqueue('失敗キーワード')
     await flushMicrotasks()
 
-    expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード', false)
+    expect(notifyFailure).toHaveBeenCalledWith(false)
   })
 
   it('呼び出し元がPromiseを待たなくても、キュー内の処理は継続する（Popupが閉じても続く設計）', async () => {
@@ -196,7 +182,7 @@ describe('createMuteQueue', () => {
 
     queue.enqueue('失敗キーワード')
     await vi.waitFor(() => {
-      expect(notifyFailure).toHaveBeenCalledWith('失敗キーワード', false)
+      expect(notifyFailure).toHaveBeenCalledWith(false)
     })
   })
 
@@ -209,7 +195,7 @@ describe('createMuteQueue', () => {
 
     queue.enqueue('同期失敗キーワード')
     await vi.waitFor(() => {
-      expect(notifyFailure).toHaveBeenCalledWith('同期失敗キーワード', false)
+      expect(notifyFailure).toHaveBeenCalledWith(false)
     })
   })
 
@@ -227,6 +213,6 @@ describe('createMuteQueue', () => {
     await vi.waitFor(() => {
       expect(addMuteKeywordToX).toHaveBeenCalledWith('B成功')
     })
-    expect(notifyFailure).toHaveBeenCalledWith('A失敗', false)
+    expect(notifyFailure).toHaveBeenCalledWith(false)
   })
 })

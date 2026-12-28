@@ -21,8 +21,11 @@ describe('backgroundTab', () => {
 
   it('タブを閉じる', async () => {
     const remove = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { tabs: { remove } })
-    await closeBackgroundTab(42)
+    const url = 'https://x.com/settings/muted_keywords'
+    const get = vi.fn().mockResolvedValue({ active: false, url, status: 'complete' })
+    vi.stubGlobal('chrome', { tabs: { get, remove } })
+    await closeBackgroundTab(42, [url])
+    expect(get).toHaveBeenCalledWith(42)
     expect(remove).toHaveBeenCalledWith(42)
   })
 

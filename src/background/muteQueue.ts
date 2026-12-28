@@ -5,7 +5,6 @@
 import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
 
 export const MAX_KEYWORD_LENGTH = 100
-export const NOTIFICATION_KEYWORD_MAX_LENGTH = 40
 
 export interface EnqueueResult {
   accepted: boolean
@@ -15,7 +14,7 @@ export interface EnqueueResult {
 
 export interface MuteQueueDeps {
   addMuteKeywordToX: (keyword: string) => Promise<FillMuteKeywordResponse>
-  notifyFailure: (keyword: string, unconfirmed: boolean) => Promise<void>
+  notifyFailure: (unconfirmed: boolean) => Promise<void>
 }
 
 export interface MuteQueue {
@@ -34,11 +33,6 @@ export const validateMuteKeyword = (raw: string): { keyword: string } | { error:
 
   return { keyword }
 }
-
-export const truncateForNotification = (keyword: string): string =>
-  keyword.length > NOTIFICATION_KEYWORD_MAX_LENGTH
-    ? `${keyword.slice(0, NOTIFICATION_KEYWORD_MAX_LENGTH)}…`
-    : keyword
 
 export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
   const queue: string[] = []
@@ -70,7 +64,7 @@ export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
         // 同期例外・rejectも失敗として通知する
       }
       // 通知自体の失敗ではキューを止めない
-      await deps.notifyFailure(keyword, unconfirmed).catch(() => {})
+      await deps.notifyFailure(unconfirmed).catch(() => {})
     }
 
     void run().finally(() => {

@@ -194,6 +194,20 @@ describe('fillMuteKeywordForm', () => {
     await expect(result).resolves.toEqual({ success: false })
   })
 
+  it('保存ボタンがないまま投稿へ移動したらボタンの待機を打ち切る', async () => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    button.remove()
+    const onResult = vi.fn()
+    const result = fillMuteKeywordForm('テスト').then(onResult)
+    await vi.advanceTimersByTimeAsync(100)
+    expect(onResult).not.toHaveBeenCalled()
+    window.location.href = 'https://x.com/alice/status/1'
+    await vi.advanceTimersByTimeAsync(150)
+    expect(onResult).toHaveBeenCalledWith({ success: false })
+    await result
+  })
+
   it('入力欄で改行が消えたキーワードを保存しない', async () => {
     const { button } = renderMuteKeywordForm()
     const onSave = vi.fn()
@@ -273,26 +287,67 @@ describe('fillMuteKeywordForm', () => {
     await expect(result).resolves.toMatchObject({ success: false, unconfirmed: true })
   })
 
-  it('送信が750msかかっても一覧への遷移を待ち、遷移後は速やかに成功を返す', async () => {
-    const { button } = renderMuteKeywordForm()
-    button.insertAdjacentHTML('afterend', '<div role="alert">以前の通知</div>')
-    button.addEventListener('click', () => {
-      button.disabled = true
-      setTimeout(() => { window.location.href = MUTED_KEYWORDS_URL }, 750)
-    })
-
-    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+  it.each([
+    '<div role="alert">保存エラー</div>',
+    '<div role="status">保存できませんでした</div>',
+    '<div data-testid="toast" aria-label="Save failed"></div>',
+  ])('一覧に戻ってから失敗が出たら再送せず失敗を返す %s', async notice => {
     vi.useFakeTimers()
-    const onResult = vi.fn()
-    const result = fillMuteKeywordForm('ひみつのキーワード').then(onResult)
-    await vi.advanceTimersByTimeAsync(700)
-    expect(onResult).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(150)
-    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
-    await result
-    expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain('ひみつのキーワード')
-    consoleLogSpy.mockRestore()
+    const { button } = renderMuteKeywordForm()
+    const save = vi.fn(() => {
+      window.location.href = MUTED_KEYWORDS_URL
+      document.body.innerHTML = '<main></main>'
+      setTimeout(() => document.body.insertAdjacentHTML('beforeend', notice), 300)
+    })
+    button.onclick = save
+    const pending = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    const result = await pending
+    expect(save).toHaveBeenCalledOnce()
+    expect(result.success).toBe(false)
+    expect(result.unconfirmed).toBeUndefined()
   })
+
+  it('一覧に戻ったときに以前の警告が新しい失敗に変わったら失敗を返す', async () => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    const alert = document.createElement('div')
+    alert.role = 'alert'
+    alert.textContent = '以前のエラー'
+    document.body.prepend(alert)
+    button.onclick = () => {
+      window.location.href = MUTED_KEYWORDS_URL
+      alert.textContent = '保存エラー'
+    }
+    const result = await fillMuteKeywordForm('テスト')
+    expect(result.success).toBe(false)
+    expect(result.unconfirmed).toBeUndefined()
+  })
+
+  it.each(['', '<div role="alert">ミュートしました</div>', '<div role="alert">お知らせがあります</div>'])(
+    '一覧に語が表示されなくても、新しい失敗がなければ成功する %s', async notice => {
+      vi.useFakeTimers()
+      const { button } = renderMuteKeywordForm()
+      document.body.insertAdjacentHTML('afterbegin', '<div role="alert">以前のエラー</div>')
+      button.onclick = () => {
+        setTimeout(() => {
+          window.location.href = MUTED_KEYWORDS_URL
+          button.form!.remove()
+          document.body.insertAdjacentHTML('beforeend', notice)
+        }, 750)
+      }
+
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const onResult = vi.fn()
+      const result = fillMuteKeywordForm('ひみつのキーワード').then(onResult)
+      await vi.advanceTimersByTimeAsync(1050)
+      expect(onResult).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ success: true }))
+      await result
+      expect(JSON.stringify(log.mock.calls)).not.toContain('ひみつのキーワード')
+      log.mockRestore()
+    })
 
   it.each(['再有効化', 'フォーム消失', '別の画面への遷移', '変化なし'])('保存後に%sだけなら有限時間で未確認を返す', async (change) => {
     const { input, button } = renderMuteKeywordForm()
@@ -377,7 +432,10 @@ describe('fillMuteKeywordForm', () => {
     makeVisible(document.querySelector('input')!)
     const button = document.querySelector('button')!
     makeVisible(button)
-    button.onclick = () => { window.location.href = MUTED_KEYWORDS_URL }
+    button.onclick = () => {
+      window.location.href = MUTED_KEYWORDS_URL
+      document.body.innerHTML = '<main><div>テスト</div></main>'
+    }
 
     const result = fillMuteKeywordForm('テスト')
     await vi.runAllTimersAsync()
@@ -418,12 +476,12 @@ describe('fillMuteKeywordForm', () => {
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
 
-  it('keyword inputと同じform内のbutton[type="submit"]は英語ラベルSaveでも検出してクリックする', async () => {
+  it.each(['Save', 'Guardar'])('同じフォームに送信ボタンが1つなら「%s」でも押す', async label => {
     document.body.innerHTML = `
       <div data-testid="primaryColumn">
         <form>
           <input name="keyword" />
-          <button type="submit">Save</button>
+          <button type="submit">${label}</button>
         </form>
       </div>
     `
@@ -446,52 +504,85 @@ describe('fillMuteKeywordForm', () => {
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
 
-  it('formが無い場合はprimaryColumn内の唯一の保存ボタンを押す', async () => {
-    document.body.innerHTML = `
-      <div data-testid="primaryColumn">
-        <input name="keyword" />
-        <button type="submit">保存</button>
-      </div>
-    `
-    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
-    const button = document.querySelector('button[type="submit"]') as HTMLButtonElement
-    makeVisible(input)
-    makeVisible(button)
-
-    let clicked = false
-    button.addEventListener('click', (event) => { event.preventDefault(); clicked = true })
-
+  it.each(['保存', 'Save'])('識別子が変わっても同じフォームの有効な「%s」が1つなら押す', async label => {
     vi.useFakeTimers()
-    const resultPromise = fillMuteKeywordForm('テスト')
+    const { button } = renderMuteKeywordForm()
+    button.dataset.testid = 'changed'
+    button.textContent = label
+    button.insertAdjacentHTML('afterend', '<button disabled>保存</button><button aria-disabled="true">Save</button><button hidden>保存</button>')
+    button.form!.insertAdjacentHTML('afterend', '<button>保存</button>')
+    document.querySelectorAll<HTMLButtonElement>('button:not([hidden])').forEach(makeVisible)
+    const click = vi.spyOn(button, 'click')
+    const result = fillMuteKeywordForm('テスト')
     await vi.runAllTimersAsync()
-    const result = await resultPromise
-
-    expect(clicked).toBe(true)
-    expect(result).toMatchObject({ success: false, unconfirmed: true })
+    await result
+    expect(click).toHaveBeenCalledOnce()
   })
 
-  it('formが無い場合に保存ボタン候補が複数あるときは誤操作せずsuccess:falseで解決する', async () => {
+  it.each([
+    '<button type="button">一時保存</button>',
+    '<button type="submit">保存</button><button type="button">Save</button>',
+    '<button type="submit">Guardar</button><button type="submit">Enviar</button>',
+  ])(
+    '同じフォームで保存を一意に選べなければどれも押さない (%s)', async html => {
+      vi.useFakeTimers()
+      const { button } = renderMuteKeywordForm()
+      button.outerHTML = html
+      const click = vi.fn((e: Event) => e.preventDefault())
+      document.querySelectorAll('button').forEach(b => {
+        makeVisible(b)
+        b.onclick = click
+      })
+      const result = fillMuteKeywordForm('テスト')
+      await vi.runAllTimersAsync()
+      expect(click).not.toHaveBeenCalled()
+      await expect(result).resolves.toEqual({ success: false })
+    })
+
+  it.each(['保存', 'Save'])('formがない場合は同じprimaryColumn内の有効な「%s」だけを1回押す', async label => {
+    vi.useFakeTimers()
     document.body.innerHTML = `
       <div data-testid="primaryColumn">
         <input name="keyword" />
-        <button type="submit">保存</button>
-        <button type="submit">保存</button>
+        <button type="button" data-testid="changed">${label}</button>
+        <button disabled>保存</button>
+        <button aria-disabled="true">Save</button>
+        <form><button type="button">保存</button></form>
       </div>
+      <button type="button">Save</button>
     `
-    const input = document.querySelector('input[name="keyword"]') as HTMLInputElement
-    const buttons = Array.from(document.querySelectorAll('button[type="submit"]')) as HTMLButtonElement[]
-    makeVisible(input)
-    buttons.forEach((button) => makeVisible(button))
+    makeVisible(document.querySelector('input')!)
+    const clicks = vi.fn()
+    document.querySelectorAll('button').forEach(button => {
+      makeVisible(button)
+      button.onclick = () => clicks(button)
+    })
 
-    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
-
-    vi.useFakeTimers()
-    const resultPromise = fillMuteKeywordForm('テスト')
+    const result = fillMuteKeywordForm('テスト')
     await vi.runAllTimersAsync()
-    const result = await resultPromise
+    await result
+    expect(clicks).toHaveBeenCalledOnce()
+    expect(clicks).toHaveBeenCalledWith(document.querySelector('[data-testid="changed"]'))
+  })
 
-    expect(result.success).toBe(false)
-    consoleErrorSpy.mockRestore()
+  it.each([
+    '<button type="submit">保存</button><button type="button">Save</button>',
+    '<button type="submit">一時保存</button>',
+    '<form id="other"></form><button form="other" type="button">Save</button>',
+  ])('formがない場合に保存先を一意に特定できなければ押さない (%s)', async html => {
+    vi.useFakeTimers()
+    document.body.innerHTML = `<div data-testid="primaryColumn"><input name="keyword" />${html}</div>`
+    makeVisible(document.querySelector('input')!)
+    const click = vi.fn()
+    document.querySelectorAll('button').forEach(button => {
+      makeVisible(button)
+      button.onclick = click
+    })
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
   })
 
   it('aria-disabled="true"の保存ボタンは有効になるまで待ってからクリックする', async () => {

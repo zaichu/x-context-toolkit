@@ -100,8 +100,8 @@ const respondFillKeyword = async (
     const result = await action.fill(keyword)
 
     sendResponse(result)
-  } catch (error) {
-    console.error('ミュートキーワード入力エラー:', error)
+  } catch {
+    console.error('ミュートキーワード入力エラー')
     sendResponse({ success: false })
   }
 }

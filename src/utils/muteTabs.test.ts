@@ -9,15 +9,17 @@ const RECEIVING_END_MISSING = new Error('Could not establish connection. Receivi
 const stubChrome = (overrides: {
   sendMessage: ReturnType<typeof vi.fn>
   remove?: ReturnType<typeof vi.fn>
+  get?: ReturnType<typeof vi.fn>
   query?: ReturnType<typeof vi.fn>
 }) => {
   const create = vi.fn().mockResolvedValue({ id: TAB_ID })
   const remove = overrides.remove ?? vi.fn().mockResolvedValue(undefined)
+  const get = overrides.get ?? vi.fn().mockResolvedValue({ active: false, url: ADD_MUTE_KEYWORDS_URL, status: 'complete' })
   // 既定では既存タブなし（=常に新規タブ方式へフォールバック）とする
   const query = overrides.query ?? vi.fn().mockResolvedValue([])
 
   vi.stubGlobal('chrome', {
-    tabs: { create, sendMessage: overrides.sendMessage, remove, query },
+    tabs: { create, sendMessage: overrides.sendMessage, remove, get, query },
   })
 
   return { create, sendMessage: overrides.sendMessage, remove, query }
@@ -48,6 +50,29 @@ describe('addMuteKeywordToX', () => {
 
     expect(remove).toHaveBeenCalledWith(TAB_ID)
     expect(result).toMatchObject({ success: true })
+  })
+
+  it.each([
+    { active: true },
+    { url: 'https://x.com/alice/status/1' },
+    { url: 'https://x.com/settings/profile' },
+    { url: undefined },
+    { pendingUrl: 'https://x.com/home' },
+    { status: 'loading' },
+  ])('終了時の状態が %o なら一時タブを残す', async state => {
+    const get = vi.fn().mockResolvedValue({ active: false, url: ADD_MUTE_KEYWORDS_URL, status: 'complete', ...state })
+    const sendMessage = vi.fn().mockResolvedValue({ success: false })
+    const { remove } = stubChrome({ get, sendMessage })
+    await addMuteKeywordToX('テスト')
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('応答エラーの内容に入力が混ざってもログに出さない', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    stubChrome({ sendMessage: vi.fn().mockRejectedValue(new Error('◇')) })
+    await addMuteKeywordToX('◇')
+    expect(log.mock.calls.flat().join(' ')).not.toContain('◇')
+    log.mockRestore()
   })
 
   it('失敗時も一時タブを閉じる', async () => {
@@ -164,7 +189,8 @@ describe('addMuteKeywordToX', () => {
     const create = vi.fn().mockImplementation(async () => ({ id: nextTabId++ }))
     const sendMessage = vi.fn().mockResolvedValue({ success: true })
     const remove = vi.fn().mockResolvedValue(undefined)
-    vi.stubGlobal('chrome', { tabs: { create, sendMessage, remove } })
+    const get = vi.fn().mockResolvedValue({ active: false, url: MUTED_KEYWORDS_URL, status: 'complete' })
+    vi.stubGlobal('chrome', { tabs: { create, sendMessage, remove, get } })
 
     const [resultA, resultB] = await Promise.all([
       addMuteKeywordToX('キーワードA'),

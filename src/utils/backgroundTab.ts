@@ -41,11 +41,14 @@ export const sendMessageUntilReady = async <T>(
   }
 }
 
-export const closeBackgroundTab = async (tabId: number): Promise<void> => {
+export const closeBackgroundTab = async (tabId: number, targetUrls: string[]): Promise<void> => {
   try {
+    const tab = await chrome.tabs.get(tabId)
+    if (tab.active !== false || tab.pendingUrl || tab.status !== 'complete') return
+    if (!tab.url || !targetUrls.includes(tab.url)) return
     await chrome.tabs.remove(tabId)
-  } catch (error) {
-    console.error('一時タブのクローズに失敗:', error)
+  } catch {
+    console.error('一時タブを確認または閉じることができませんでした')
   }
 }
 

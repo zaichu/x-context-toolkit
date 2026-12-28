@@ -39,7 +39,6 @@ export const Popup: React.FC = () => {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'キーワードの追加に失敗しました'
-      console.error('ミュートキーワード追加エラー:', message)
       setErrorMessage(message)
       setStatus('error')
     }

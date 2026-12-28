@@ -1,4 +1,4 @@
-import { test as base, expect } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
 import { addUrl, launchExtension, listUrl, openPopup, submitKeyword } from './extension.ts'
 import { mockX } from './mock-x.ts'
 
@@ -14,6 +14,16 @@ const test = base.extend({
 })
 
 const keyword = '試験用キーワード'
+
+async function submitInBackground(popup: Page, word: string) {
+  const [settings] = await Promise.all([popup.context().waitForEvent('page'), submitKeyword(popup, word)])
+  // chrome.tabs.create の初回遷移が route の登録より早く DNS 遮断に当たった場合だけ、同じ URL を再読込する。
+  if (settings.url().startsWith('chrome-error:')) await settings.reload({ waitUntil: 'commit' })
+  return settings
+}
+
+const notificationCount = (popup: Page) =>
+  popup.evaluate(async () => Object.keys(await chrome.notifications.getAll()).length)
 
 test('ポップアップで前後の空白を除いた100文字を欠けずに保存する', async ({ context, page }) => {
   await mockX(context)
@@ -47,12 +57,7 @@ for (const layout of ['form', 'separate'] as const) {
       chrome.tabs.onCreated.addListener(tab => tabs.push(tab.active))
       return tabs
     })
-    const [settings] = await Promise.all([
-      context.waitForEvent('page'),
-      submitKeyword(popup, keyword),
-    ])
-    // chrome.tabs.create の初回遷移が route の登録より早く DNS 遮断に当たった場合だけ、同じ URL を再読込する。
-    if (settings.url().startsWith('chrome-error:')) await settings.reload({ waitUntil: 'commit' })
+    const settings = await submitInBackground(popup, keyword)
     await expect.poll(() => settings.isClosed(), { timeout: 10_000 }).toBe(true)
     expect(await created.jsonValue()).toEqual([false])
     expect(await page.evaluate(() => JSON.parse(localStorage.words || '[]'))).toEqual([keyword])
@@ -88,8 +93,43 @@ test('保存ボタンがないときは受付後に失敗を通知する', async
   const popup = await openPopup(context)
   await submitKeyword(popup, keyword)
   await expect(page.getByRole('textbox')).toHaveValue(keyword)
-  await expect.poll(() => popup.evaluate(async () => Object.keys(await chrome.notifications.getAll()).length),
-    { timeout: 10_000 }).toBe(1)
+  await expect.poll(() => notificationCount(popup), { timeout: 10_000 }).toBe(1)
+})
+
+test('識別子が変わった保存ボタンで1回だけ保存する', async ({ context, page }) => {
+  await mockX(context, 'renamed-save')
+  await page.goto(addUrl)
+  const popup = await openPopup(context)
+  await submitKeyword(popup, keyword)
+  await expect(page.getByText(keyword, { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => Number(localStorage.attempts))).toBe(1)
+  expect(await notificationCount(popup)).toBe(0)
+})
+
+test('一覧での保存拒否を毎回通知し、再送せず一時タブを残さない', async ({ context, page }) => {
+  await mockX(context, 'list-error')
+  await page.goto('https://x.com/home')
+  const popup = await openPopup(context)
+  const initial = context.pages().length
+  for (let i = 1; i <= 3; i++) {
+    await submitInBackground(popup, keyword + i)
+    await expect.poll(() => notificationCount(popup), { timeout: 10_000 }).toBe(i)
+    expect(context.pages()).toHaveLength(initial)
+    expect(await page.evaluate(() => Number(localStorage.attempts))).toBe(i)
+    expect(await page.evaluate(() => JSON.parse(localStorage.words || '[]').length)).toBe(0)
+  }
+})
+
+test('保存待ちの一時タブで投稿に移動したら閉じない', async ({ context, page }) => {
+  await mockX(context, 'missing-save')
+  await page.goto('https://x.com/home')
+  const popup = await openPopup(context)
+  const settings = await submitInBackground(popup, keyword)
+  await expect(settings.getByRole('textbox')).toHaveValue(keyword)
+  await settings.bringToFront()
+  await settings.evaluate(() => history.pushState({}, '', '/alice/status/1'))
+  await expect.poll(() => notificationCount(popup), { timeout: 10_000 }).toBe(1)
+  expect(settings.isClosed()).toBe(false)
 })
 
 for (const layout of ['rename', 'deferred'] as const) {

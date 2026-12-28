@@ -46,7 +46,7 @@ const requestFillMuteKeyword = async (
   } catch (error) {
     // 応答の切断やタイムアウトでは、すでに保存された可能性がある。
     if (isReceivingEndMissingError(error)) return null
-    console.error('X設定画面からの応答エラー:', error)
+    console.error('X設定画面からの応答エラー')
   }
   return { success: false, unconfirmed: true }
 }
@@ -95,12 +95,12 @@ export const addMuteKeywordToX = async (keyword: string): Promise<FillMuteKeywor
     contentTimings = response?.timings
 
     return response ?? { success: false }
-  } catch (error) {
-    console.error('ミュートキーワード追加エラー:', error)
+  } catch {
+    console.error('ミュートキーワード追加エラー')
     return { success: false }
   } finally {
     logSaveTimings(t0, marks, contentTimings, reusedTab)
-    if (tabId !== null) await closeBackgroundTab(tabId)
+    if (tabId !== null) await closeBackgroundTab(tabId, [ADD_MUTE_KEYWORDS_URL, MUTED_KEYWORDS_URL])
   }
 }
 
