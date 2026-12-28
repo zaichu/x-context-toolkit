@@ -1,5 +1,6 @@
 // Xのアカウントブロック機能で使うDOM操作ユーティリティ
 import { waitForCondition } from './waitForCondition'
+import { createFailureCheck, ERROR_GRACE_MS, isAvailable } from './xNotices'
 
 // ユーザー名として扱わない予約パス
 export const RESERVED_PROFILE_PATHS = [
@@ -82,10 +83,6 @@ const isBlockAction = (text: string, targetMention: string): boolean => {
   return /^(?:block|(?:さん)?(?:を\s*)?ブロック(?:する)?)$/.test(label)
 }
 
-const isAvailable = (item: HTMLElement): boolean =>
-  !item.closest('[hidden], [aria-hidden="true"], [aria-disabled="true"], :disabled') &&
-  item.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false
-
 const canPressBlock = (item: HTMLElement, target: string): boolean => {
   const label = item.getAttribute('aria-label')?.trim().toLowerCase()
   if (label && (!matchesTarget(label, target, true) || !isBlockAction(label, target))) return false
@@ -151,19 +148,6 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   return xConfirmButton
 }
 
-const NOTICE_SELECTOR = '[role="alert"], [role="status"], [data-testid="toast"]'
-const FAILURE_PATTERN = /失敗|できません|もう一度|エラー|\b(?:error|failed|try again|something went wrong)\b/i
-const ERROR_GRACE_MS = 350
-
-const readFailures = () => {
-  const failures = new Map<HTMLElement, string>()
-  for (const node of document.querySelectorAll<HTMLElement>(NOTICE_SELECTOR)) {
-    const text = `${node.textContent} ${node.getAttribute('aria-label') ?? ''}`.trim()
-    if (FAILURE_PATTERN.test(text.replace(/@[a-z0-9_]+/gi, '')) && isAvailable(node)) failures.set(node, text)
-  }
-  return failures
-}
-
 const hasBlockConfirmation = (username: string): boolean => {
   if (findBlockConfirmButton(username)) return true
   const target = `@${username.toLowerCase()}`
@@ -179,13 +163,7 @@ const hasBlockConfirmation = (username: string): boolean => {
 
 export const pressBlockConfirmButton = async (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
   if (findBlockConfirmButton(username) !== confirmButton) return false
-  const previous = readFailures()
-  const hasNewFailure = () => {
-    for (const [node, text] of readFailures()) {
-      if (previous.get(node) !== text) return true
-    }
-    return false
-  }
+  const hasNewFailure = createFailureCheck()
   const sheet = confirmButton.closest(DIALOG_SELECTOR)
   const isOpen = () => sheet?.isConnected || confirmButton.isConnected || hasBlockConfirmation(username)
   const options = {

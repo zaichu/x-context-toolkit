@@ -1,4 +1,5 @@
 import { waitForCondition } from './waitForCondition'
+import { createFailureCheck, ERROR_GRACE_MS } from './xNotices'
 import {
   ADD_KEYWORD_LINK_TIMEOUT_MS,
   ADD_MUTE_KEYWORDS_URL,
@@ -56,8 +57,6 @@ const SELECTORS = {
   keywordInput: 'input[name="keyword"]',
   // 追加ボタン
   addButton: 'button[data-testid="settingsDetailSave"]',
-  // メインコンテナ
-  container: '[data-testid="primaryColumn"]'
 }
 
 // DOM操作でミュートキーワードを入力・追加
@@ -83,12 +82,11 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
       return { success: false }
     }
 
-    const previousAlerts = getAlerts()
-    const previousMatches = findKeywordMatches(keyword)
+    const hasNewFailure = createFailureCheck()
     addButton.click()
     const tSaveClicked = performance.now()
 
-    const saved = await waitForSaveToSettle(inputField, keyword, previousAlerts, previousMatches)
+    const saved = await waitForSaveToSettle(inputField, keyword, hasNewFailure)
     const tSettled = performance.now()
 
     const timings = {
@@ -155,7 +153,8 @@ const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | unde
   if (!form) return undefined
 
   const candidates = Array.from(form.elements).filter((button): button is HTMLButtonElement =>
-    button instanceof HTMLButtonElement && hasSaveLabel(button) && isUsableButton(button),
+    button instanceof HTMLButtonElement && isUsableButton(button) &&
+    (button.getAttribute('type') === 'submit' || hasSaveLabel(button)),
   )
   return candidates.length > 1 ? null : candidates[0]
 }
@@ -177,7 +176,7 @@ const setNativeInputValue = (input: HTMLInputElement, value: string) => {
 // 追加ボタンが有効になるまで条件待ちする（固定スリープではなく、MutationObserver＋バックストップpollでDOM状態を確認する）
 const waitForAddButtonEnabled = async (input: HTMLInputElement): Promise<HTMLButtonElement | null> => {
   const button = await waitForCondition<HTMLButtonElement | null>(
-    () => findAddButton(input),
+    () => isMuteKeywordPage() ? findAddButton(input) : null,
     {
       timeoutMs: ADD_BUTTON_TIMEOUT_MS,
       pollIntervalMs: 100,
@@ -193,50 +192,35 @@ const waitForAddButtonEnabled = async (input: HTMLInputElement): Promise<HTMLBut
   return button ?? null
 }
 
-const getAlerts = () => new Map(
-  Array.from(document.querySelectorAll('[role="alert"]'), alert => [alert, alert.textContent.trim()]),
-)
-
-const findKeywordMatches = (keyword: string) => {
-  const list = document.querySelector(SELECTORS.container) ?? document.querySelector('main')
-  if (!list) return []
-  return Array.from(list.querySelectorAll('div, span, li')).filter(row =>
-    !row.childElementCount && row.textContent.trim() === keyword &&
-    !row.closest(`form, button, ${ADD_KEYWORD_LINK_SELECTOR}, [role="alert"], [role="status"], [hidden]`) &&
-    row.checkVisibility?.({ visibilityProperty: true }) !== false,
-  )
-}
-
-const waitForSaveToSettle = (
+const waitForSaveToSettle = async (
   input: HTMLInputElement,
   keyword: string,
-  previousAlerts: Map<Element, string>,
-  previousMatches: Element[],
-) =>
-  waitForCondition<boolean | null>(
-    () => {
-      for (const [alert, text] of getAlerts()) {
-        if (text && previousAlerts.get(alert) !== text) return false
-      }
-      const current = input.isConnected ? input : findKeywordInput()
-      if (current?.getAttribute('aria-invalid') === 'true') return false
-      if (isMuteKeywordsListPage()) {
-        return findKeywordMatches(keyword).some(row => !previousMatches.includes(row)) || undefined
-      }
-      if (!isMuteKeywordPage() || !current) return null
-      if (current !== input && current.value !== keyword) return null
-      return undefined
+  hasNewFailure: () => boolean,
+) => {
+  const options = {
+    pollIntervalMs: 50,
+    observeTarget: document,
+    observeOptions: {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['aria-invalid', 'aria-label', 'role', 'data-testid'],
     },
-    {
-      timeoutMs: SAVE_SETTLE_FALLBACK_TIMEOUT_MS,
-      pollIntervalMs: 50,
-      observeTarget: document,
-      observeOptions: {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: ['aria-invalid', 'role'],
-      },
-    },
-  )
+  }
+  const currentInput = () => input.isConnected ? input : findKeywordInput()
+  const failed = () => hasNewFailure() || currentInput()?.getAttribute('aria-invalid') === 'true'
+  const returned = await waitForCondition<boolean | null>(() => {
+    if (failed()) return false
+    if (isMuteKeywordsListPage()) return true
+    const current = currentInput()
+    if (!isMuteKeywordPage() || !current) return null
+    if (current !== input && current.value !== keyword) return null
+    return undefined
+  }, { ...options, timeoutMs: SAVE_SETTLE_FALLBACK_TIMEOUT_MS })
+  if (!returned) return returned
+
+  const failure = await waitForCondition(() => failed() || undefined, { ...options, timeoutMs: ERROR_GRACE_MS })
+  if (failure) return false
+  return isMuteKeywordsListPage() ? true : null
+}
