@@ -209,10 +209,16 @@ describe('findBlockConfirmButton', () => {
     },
   )
 
-  it('見出しの参照先が未描画か、見出しと本文の対象が違えば押さない', () => {
-    document.body.innerHTML = '<div role="dialog" aria-labelledby="title">@alice<button>ブロック</button></div>'
+  it.each(['', '@alice2', '@alice @bob'])('見出しの参照先がなく本文「%s」で本人を特定できなければ押さない', body => {
+    document.body.innerHTML = `<div role="dialog" aria-labelledby="missing">${body}<button>ブロック</button></div>`
     expect(findBlockConfirmButton('alice')).toBeNull()
-    document.body.insertAdjacentHTML('beforeend', '<h2 id="title">@bobをブロックしますか？</h2>')
+  })
+
+  it.each(['title', 'missing title'])('参照先「%s」の見出しと本文の対象が違えば押さない', labelledBy => {
+    document.body.innerHTML = `
+      <h2 id="title">@bobをブロックしますか？</h2>
+      <div role="dialog" aria-labelledby="${labelledBy}">@alice<button>ブロック</button></div>
+    `
     expect(findBlockConfirmButton('alice')).toBeNull()
     expect(findBlockConfirmButton('bob')).toBeNull()
   })
@@ -423,6 +429,18 @@ describe('pressBlockConfirmButton', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.useRealTimers()
+  })
+
+  it('見出しの参照先がなくても本文に本人のユーザー名があれば押す', async () => {
+    vi.useFakeTimers()
+    document.body.innerHTML = '<div role="dialog" aria-labelledby="missing">@Aliceをブロックしますか？<button>ブロック</button></div>'
+    const button = document.querySelector('button')!
+    const click = vi.fn(() => button.parentElement!.remove())
+    button.onclick = click
+    const result = pressBlockConfirmButton(button, 'alice')
+    await vi.runAllTimersAsync()
+    expect(click).toHaveBeenCalledOnce()
+    await expect(result).resolves.toBe(true)
   })
 
   it('検索後に確認操作が解除に変わったら押さない', async () => {

@@ -106,13 +106,15 @@ const confirmationText = (node: Node): string => {
 }
 
 const matchesSheetTarget = (sheet: Element, target: string): boolean => {
-  if (!matchesTarget(confirmationText(sheet).toLowerCase(), target, true)) return false
+  const body = confirmationText(sheet).toLowerCase()
+  if (!matchesTarget(body, target, true)) return false
   if (!matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)) return false
   const labelledBy = sheet.getAttribute('aria-labelledby')?.trim()
   if (!labelledBy) return true
   return labelledBy.split(/\s+/).every(id => {
     const heading = document.getElementById(id)
-    return heading && matchesTarget(confirmationText(heading).toLowerCase(), target, true)
+    if (!heading) return matchesTarget(body, target, false)
+    return matchesTarget(confirmationText(heading).toLowerCase(), target, true)
   })
 }
 
