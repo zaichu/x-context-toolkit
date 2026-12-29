@@ -66,20 +66,20 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
   try {
     // ページが読み込まれ、キーワード入力フィールドが使えるようになるまで待機
     const inputField = await waitForKeywordInput()
+    if (!inputField || findEditableKeywordInput() !== inputField) return { success: false }
     if (inputField.value !== '') return { success: false, inputOccupied: true }
     const tInputFound = performance.now()
 
     // キーワードを一括入力
+    inputField.focus()
+    if (findEditableKeywordInput() !== inputField || inputField.value !== '') return { success: false }
     inputKeyword(inputField, keyword)
 
     // 追加ボタンが有効になるまで条件待ちしてから取得
     const addButton = await waitForAddButtonEnabled(inputField)
     if (!addButton) return { success: false }
 
-    if (
-      !isMuteKeywordPage() || findKeywordInput() !== inputField ||
-      inputField.value !== keyword || findAddButton(inputField) !== addButton
-    ) {
+    if (findEditableKeywordInput() !== inputField || inputField.value !== keyword || findAddButton(inputField) !== addButton) {
       return { success: false }
     }
 
@@ -107,13 +107,9 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
 }
 
 // キーワード入力欄が読み込まれるまで待機し、見つかった要素を返す
-const waitForKeywordInput = async (): Promise<HTMLInputElement> => {
-  const input = await waitForCondition<HTMLInputElement>(
-    // 表示中かつdisabledでない、より厳密な条件でチェック
-    () => {
-      const keywordInput = findKeywordInput()
-      return keywordInput && !keywordInput.disabled ? keywordInput : undefined
-    },
+const waitForKeywordInput = () =>
+  waitForCondition<HTMLInputElement | null>(
+    findEditableKeywordInput,
     {
       timeoutMs: KEYWORD_INPUT_TIMEOUT_MS,
       pollIntervalMs: 100,
@@ -126,14 +122,19 @@ const waitForKeywordInput = async (): Promise<HTMLInputElement> => {
       },
     },
   )
-  if (!input) throw new Error('ミュートキーワード入力欄が見つかりませんでした')
-  return input
+
+const findEditableKeywordInput = () => {
+  if (isMuteKeywordsListPage()) return undefined
+  if (!isMuteKeywordPage()) return null
+  const input = findKeywordInput()
+  return input?.matches(':disabled, [readonly]') ? undefined : input
 }
 
-// キーワード入力フィールドを検索（表示されている要素のみ）
-const findKeywordInput = (): HTMLInputElement | null => {
-  const element = document.querySelector(SELECTORS.keywordInput) as HTMLInputElement | null
-  return element && element.offsetParent ? element : null
+const findKeywordInput = (): HTMLInputElement | null | undefined => {
+  const fields = Array.from(document.querySelectorAll<HTMLInputElement>(SELECTORS.keywordInput))
+    .filter(input => input.offsetParent && input.type === 'text' &&
+      !input.closest('search, [role="search"], [role="searchbox"]') && !input.form?.matches('[role="search"]'))
+  return fields.length > 1 ? null : fields[0]
 }
 
 const isUsableButton = (button: HTMLButtonElement): boolean =>
@@ -145,25 +146,33 @@ const hasSaveLabel = (button: HTMLButtonElement): boolean => {
   return label === '保存' || label === 'Save'
 }
 
+const singleSaveButton = (buttons: HTMLButtonElement[]): HTMLButtonElement | null | undefined => {
+  if (buttons.length > 1) return null
+  const button = buttons[0]
+  return button && isUsableButton(button) ? button : undefined
+}
+
 const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | undefined => {
   const form = input.form
   const identified = Array.from(document.querySelectorAll<HTMLButtonElement>(SELECTORS.addButton))
-    .filter(button => (!button.form || button.form === form) && isUsableButton(button))
-  if (identified.length > 1) return null
-  if (identified.length === 1) return identified[0]
+  const sameForm = identified.filter(button => button.form === form)
+  if (sameForm.length) return singleSaveButton(sameForm)
 
   const controls = form?.elements ?? input.closest(SELECTORS.container)?.querySelectorAll('button')
-  if (!controls) return undefined
-  const candidates = Array.from(controls).filter((button): button is HTMLButtonElement =>
-    button instanceof HTMLButtonElement && button.form === form && isUsableButton(button) &&
-    ((form !== null && button.getAttribute('type') === 'submit') || hasSaveLabel(button)),
+  const buttons = Array.from(controls ?? []).filter((button): button is HTMLButtonElement =>
+    button instanceof HTMLButtonElement && button.form === form,
   )
-  return candidates.length > 1 ? null : candidates[0]
+  const labeled = buttons.filter(hasSaveLabel)
+  if (labeled.length) return singleSaveButton(labeled.filter(isUsableButton))
+  if (!form) return undefined
+
+  const outside = identified.filter(button => !button.form)
+  if (outside.length) return singleSaveButton(outside)
+  return singleSaveButton(buttons.filter(button => button.getAttribute('type') === 'submit'))
 }
 
 // キーワードを入力（ネイティブsetterで一括設定し、input/changeイベントを1回ずつ発火する）
 const inputKeyword = (input: HTMLInputElement, keyword: string): void => {
-  input.focus()
   setNativeInputValue(input, keyword)
   input.dispatchEvent(new Event('input', { bubbles: true }))
   input.dispatchEvent(new Event('change', { bubbles: true }))

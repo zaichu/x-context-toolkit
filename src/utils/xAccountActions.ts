@@ -105,9 +105,16 @@ const confirmationText = (node: Node): string => {
   return Array.from(node.childNodes, confirmationText).join('')
 }
 
-const matchesSheetTarget = (sheet: Element, target: string): boolean =>
-  matchesTarget(confirmationText(sheet).toLowerCase(), target, true) &&
-  matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)
+const matchesSheetTarget = (sheet: Element, target: string): boolean => {
+  if (!matchesTarget(confirmationText(sheet).toLowerCase(), target, true)) return false
+  if (!matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)) return false
+  const labelledBy = sheet.getAttribute('aria-labelledby')?.trim()
+  if (!labelledBy) return true
+  return labelledBy.split(/\s+/).every(id => {
+    const heading = document.getElementById(id)
+    return heading && matchesTarget(confirmationText(heading).toLowerCase(), target, true)
+  })
+}
 
 const isBlockConfirmButton = (button: HTMLButtonElement, username: string): boolean => {
   const target = `@${username.toLowerCase()}`
@@ -115,19 +122,14 @@ const isBlockConfirmButton = (button: HTMLButtonElement, username: string): bool
 }
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
-  const testIdButton = document.querySelector<HTMLButtonElement>(
-    'button[data-testid="confirmationSheetConfirm"]'
-  )
-  if (testIdButton && isBlockConfirmButton(testIdButton, username)) {
-    return testIdButton
+  for (const selector of ['button[data-testid="confirmationSheetConfirm"]', `:is(${DIALOG_SELECTOR}) button`]) {
+    const matches = Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
+      .filter(button => isBlockConfirmButton(button, username))
+    if (matches.length > 1) return null
+    if (matches.length === 1) return matches[0]
   }
 
-  const dialog = document.querySelector(DIALOG_SELECTOR)
-  if (!dialog) return null
-  for (const button of dialog.querySelectorAll('button')) {
-    if (isBlockConfirmButton(button, username)) return button
-  }
-
+  if (!document.querySelector(DIALOG_SELECTOR)) return null
   const xConfirmButton = document.evaluate(
     '//*[@id="layers"]/div[2]/div/div/div/div/div/div[2]/div[2]/div[2]/button[1]',
     document,
@@ -138,10 +140,9 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   if (!(xConfirmButton instanceof HTMLButtonElement) || !isAvailable(xConfirmButton)) return null
   if (xConfirmButton.textContent?.trim() || xConfirmButton.getAttribute('aria-label')?.trim()) return null
   const sheet = xConfirmButton.closest(DIALOG_SELECTOR)
-  if (!sheet) return null
-  const text = confirmationText(sheet).toLowerCase()
   const targetMention = `@${username}`.toLowerCase()
-  if (!matchesTarget(text, targetMention, false)) return null
+  if (!sheet || !matchesSheetTarget(sheet, targetMention)) return null
+  const text = confirmationText(sheet).toLowerCase()
   const question = text.split(/[?？]/, 1)[0].trim().replace(/しますか$/, '')
   if (!question.includes(targetMention) || !isBlockAction(question, targetMention)) return null
   console.warn('findBlockConfirmButton: absolute XPath fallback matched')
