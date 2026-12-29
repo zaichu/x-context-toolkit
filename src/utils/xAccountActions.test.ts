@@ -194,6 +194,40 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
+  it.each(['<button data-testid="confirmationSheetConfirm">Block</button>', '<button>ブロック</button>'])(
+    '外部の見出しが別人の確認を飛ばして本人の確認を選ぶ %s', button => {
+      document.body.innerHTML = `
+        <span id="action">Block</span><span id="old">@alice2?</span>
+        <div role="dialog" aria-labelledby="action old">${button}</div>
+      `
+      expect(findBlockConfirmButton('alice')).toBeNull()
+      document.body.insertAdjacentHTML('beforeend', `
+        <h2 id="current">@Aliceをブロックしますか？</h2>
+        <div role="dialog" aria-labelledby="current">${button}</div>
+      `)
+      expect(findBlockConfirmButton('alice')).toBe(document.querySelector('div:last-child button'))
+    },
+  )
+
+  it.each(['', '@alice2', '@alice @bob'])('見出しの参照先がなく本文「%s」で本人を特定できなければ押さない', body => {
+    document.body.innerHTML = `<div role="dialog" aria-labelledby="missing">${body}<button>ブロック</button></div>`
+    expect(findBlockConfirmButton('alice')).toBeNull()
+  })
+
+  it.each(['title', 'missing title'])('参照先「%s」の見出しと本文の対象が違えば押さない', labelledBy => {
+    document.body.innerHTML = `
+      <h2 id="title">@bobをブロックしますか？</h2>
+      <div role="dialog" aria-labelledby="${labelledBy}">@alice<button>ブロック</button></div>
+    `
+    expect(findBlockConfirmButton('alice')).toBeNull()
+    expect(findBlockConfirmButton('bob')).toBeNull()
+  })
+
+  it('誰の確認か区別できないボタンが複数あれば押さない', () => {
+    document.body.innerHTML = '<div role="dialog"><button data-testid="confirmationSheetConfirm">Block</button></div>'.repeat(2)
+    expect(findBlockConfirmButton('alice')).toBeNull()
+  })
+
   it('別人のネイティブダイアログを選ばない', () => {
     document.body.innerHTML = '<dialog open>Block @bob?<button data-testid="confirmationSheetConfirm">Block</button></dialog>'
     expect(findBlockConfirmButton('alice')).toBeNull()
@@ -371,6 +405,9 @@ describe('findBlockConfirmButton', () => {
       `
       expect(findBlockConfirmButton('alice')?.id).toBe('xpath-confirm')
       expect(warn).toHaveBeenCalledOnce()
+      document.body.insertAdjacentHTML('beforeend', '<h2 id="title">Block @bob?</h2>')
+      document.getElementById('layers')!.setAttribute('aria-labelledby', 'title')
+      expect(findBlockConfirmButton('alice')).toBeNull()
     } finally {
       warn.mockRestore()
     }
@@ -392,6 +429,18 @@ describe('pressBlockConfirmButton', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     vi.useRealTimers()
+  })
+
+  it('見出しの参照先がなくても本文に本人のユーザー名があれば押す', async () => {
+    vi.useFakeTimers()
+    document.body.innerHTML = '<div role="dialog" aria-labelledby="missing">@Aliceをブロックしますか？<button>ブロック</button></div>'
+    const button = document.querySelector('button')!
+    const click = vi.fn(() => button.parentElement!.remove())
+    button.onclick = click
+    const result = pressBlockConfirmButton(button, 'alice')
+    await vi.runAllTimersAsync()
+    expect(click).toHaveBeenCalledOnce()
+    await expect(result).resolves.toBe(true)
   })
 
   it('検索後に確認操作が解除に変わったら押さない', async () => {
@@ -464,6 +513,8 @@ describe('pressBlockConfirmButton', () => {
     ['data-testid="toast"', 'もう一度お試しください'],
     ['role="status"', 'An error occurred'],
     ['role="alert"', 'Block failed'],
+    ['role="alert"', 'Could not block @alice.'],
+    ['role="status"', 'No se pudo bloquear a @alice.'],
     ['data-testid="toast"', 'Please try again'],
     ['role="status"', 'Something went wrong'],
   ])('閉じた後に新しい失敗表示を検出する %s %s', async (attribute, message) => {

@@ -99,6 +99,24 @@ describe('prepareAndFillMuteKeywordForm', () => {
     expect(click).not.toHaveBeenCalled()
     expect(result).toEqual({ success: false, addLinkMissing: true })
   })
+
+  it('追加フォームを待つ間に別のページに移ったら同名の欄にも入力しない', async () => {
+    vi.useFakeTimers()
+    window.location.href = MUTED_KEYWORDS_URL
+    document.body.innerHTML = '<a href="/settings/add_muted_keyword"></a>'
+    document.querySelector('a')!.onclick = event => {
+      event.preventDefault()
+      setTimeout(() => {
+        window.location.href = 'https://x.com/search'
+        document.body.innerHTML = '<input name="keyword">'
+        makeVisible(document.querySelector('input')!)
+      }, 50)
+    }
+    const result = prepareAndFillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(document.querySelector('input')!.value).toBe('')
+    await expect(result).resolves.toEqual({ success: false })
+  })
 })
 
 describe('fillMuteKeywordForm', () => {
@@ -123,6 +141,49 @@ describe('fillMuteKeywordForm', () => {
     expect(onInput).not.toHaveBeenCalled()
     expect(onSave).not.toHaveBeenCalled()
     await expect(result).resolves.toEqual({ success: false, inputOccupied: true })
+  })
+
+  it.each([
+    '<form><input name="keyword" type="search"><button type="submit">検索</button></form>',
+    '<form role="search"><input name="keyword"><button type="submit">検索</button></form>',
+    '<form><input name="keyword" role="searchbox"><button type="submit">検索</button></form>',
+    '<input name="keyword" form="search"><form id="search" role="search"><button type="submit">検索</button></form>',
+  ])('先に検索欄があってもミュート欄だけに入力して保存する %s', async html => {
+    vi.useFakeTimers()
+    const { input, button } = renderMuteKeywordForm()
+    document.body.insertAdjacentHTML('afterbegin', html)
+    const search = document.querySelector('input')!
+    const submit = document.querySelector('button')!
+    makeVisible(search)
+    makeVisible(submit)
+    const onSearch = vi.fn((event: Event) => event.preventDefault())
+    submit.onclick = onSearch
+    button.onclick = () => { window.location.href = MUTED_KEYWORDS_URL }
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(search.value).toBe('')
+    expect(onSearch).not.toHaveBeenCalled()
+    expect(input.value).toBe('テスト')
+    await expect(result).resolves.toMatchObject({ success: true })
+  })
+
+  it.each(['検索欄のみ', '候補が複数', 'フォーカス時に検索欄に変化'])('%sなら入力も保存もしない', async condition => {
+    vi.useFakeTimers()
+    const { input, button } = renderMuteKeywordForm()
+    if (condition === '検索欄のみ') input.type = 'search'
+    else if (condition === 'フォーカス時に検索欄に変化') input.onfocus = () => { input.type = 'search' }
+    else {
+      const another = input.cloneNode() as HTMLInputElement
+      input.after(another)
+      makeVisible(another)
+    }
+    const save = vi.fn()
+    button.onclick = save
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    document.querySelectorAll('input').forEach(field => expect(field.value).toBe(''))
+    expect(save).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
   })
 
   it('キーワードをネイティブsetterで一括設定し、input/changeイベントを1回ずつ発火する（1文字ごとの入力をしない）', async () => {
@@ -167,6 +228,39 @@ describe('fillMuteKeywordForm', () => {
     // jsdomではクリック後に兆候が起きないため保存は未確認となる
     expect(result).toMatchObject({ success: false, unconfirmed: true })
   })
+
+  it.each([
+    ['削除', true], ['別の設定の保存', true],
+    ['削除', false], ['別の設定の保存', false],
+  ])(
+    '保存が有効になるまで待ち、%sを押さない（専用の識別子あり=%s）', async (action, identified) => {
+      vi.useFakeTimers()
+      const { button } = renderMuteKeywordForm()
+      button.disabled = true
+      if (!identified) delete button.dataset.testid
+      const other = document.createElement('button')
+      if (action === '別の設定の保存') {
+        other.dataset.testid = 'settingsDetailSave'
+        document.body.prepend(other)
+      } else {
+        other.type = 'submit'
+        other.textContent = '削除'
+        button.after(other)
+      }
+      makeVisible(other)
+      const wrongClick = vi.fn((event: Event) => event.preventDefault())
+      other.onclick = wrongClick
+      const save = vi.fn(() => { window.location.href = MUTED_KEYWORDS_URL })
+      button.onclick = save
+      const result = fillMuteKeywordForm('テスト')
+      await vi.advanceTimersByTimeAsync(100)
+      expect(wrongClick).not.toHaveBeenCalled()
+      button.disabled = false
+      await vi.runAllTimersAsync()
+      expect(save).toHaveBeenCalledOnce()
+      await expect(result).resolves.toMatchObject({ success: true })
+    },
+  )
 
   it.each(['画面遷移', '入力欄の差し替え', '入力値の変更'])('保存待ち中の%sでクリックを中止する', async (change) => {
     const { input, button } = renderMuteKeywordForm()
@@ -291,6 +385,8 @@ describe('fillMuteKeywordForm', () => {
     '<div role="alert">保存エラー</div>',
     '<div role="status">保存できませんでした</div>',
     '<div data-testid="toast" aria-label="Save failed"></div>',
+    '<div role="status">Could not save.</div>',
+    '<div role="alert">No se pudo guardar.</div>',
   ])('一覧に戻ってから失敗が出たら再送せず失敗を返す %s', async notice => {
     vi.useFakeTimers()
     const { button } = renderMuteKeywordForm()
