@@ -12,6 +12,14 @@ const makeVisible = (element: HTMLElement): void => {
   Object.defineProperty(element, 'offsetParent', { get: () => document.body, configurable: true })
 }
 
+const useChrome120Visibility = (button: HTMLButtonElement) => {
+  button.checkVisibility = options => {
+    const style = getComputedStyle(button)
+    return (!options?.checkOpacity || style.opacity !== '0') &&
+      (!options?.checkVisibilityCSS || style.visibility === 'visible')
+  }
+}
+
 const renderMuteKeywordForm = (): { input: HTMLInputElement; button: HTMLButtonElement } => {
   document.body.innerHTML = `
     <div data-testid="primaryColumn">
@@ -386,6 +394,8 @@ describe('fillMuteKeywordForm', () => {
     '<div role="status">保存できませんでした</div>',
     '<div data-testid="toast" aria-label="Save failed"></div>',
     '<div role="status">Could not save.</div>',
+    '<div role="alert">Couldn\'t save this word.</div>',
+    '<div role="status">Couldn’t save this word.</div>',
     '<div role="alert">No se pudo guardar.</div>',
   ])('一覧に戻ってから失敗が出たら再送せず失敗を返す %s', async notice => {
     vi.useFakeTimers()
@@ -497,11 +507,57 @@ describe('fillMuteKeywordForm', () => {
     expect(onSave).toHaveBeenCalledOnce()
   })
 
-  it.each(['同一フォームに複数', 'form属性で別フォームに所属'])('保存先が%sなら何も押さない', async (condition) => {
+  it.each(['hidden', '透明', 'visibility: hidden'])('同じ識別子の複製が%sなら、表示中の保存ボタンが有効になるまで待って1回だけ押す', async state => {
+    vi.useFakeTimers()
+    const { input, button } = renderMuteKeywordForm()
+    const hidden = button.cloneNode(true) as HTMLButtonElement
+    if (state === 'hidden') {
+      hidden.hidden = true
+    } else {
+      makeVisible(hidden)
+      if (state === '透明') hidden.style.opacity = '0'
+      else hidden.style.visibility = 'hidden'
+      useChrome120Visibility(hidden)
+    }
+    button.before(hidden)
+    button.disabled = true
+    input.oninput = () => {
+      setTimeout(() => { button.disabled = false }, 90)
+    }
+    const hiddenClick = vi.spyOn(hidden, 'click')
+    const save = vi.spyOn(button, 'click')
+    button.onclick = () => { window.location.href = MUTED_KEYWORDS_URL }
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(hiddenClick).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledOnce()
+    await expect(result).resolves.toMatchObject({ success: true })
+  })
+
+  it.each(['Chrome 120', 'APIなし'])('保存ボタンが完全に透明なものとhiddenのものだけならどちらも押さない（%s）', async browser => {
     vi.useFakeTimers()
     const { button } = renderMuteKeywordForm()
-    if (condition === '同一フォームに複数') {
+    const hidden = button.cloneNode(true) as HTMLButtonElement
+    hidden.hidden = true
+    button.after(hidden)
+    button.style.opacity = '0'
+    if (browser === 'Chrome 120') useChrome120Visibility(button)
+    const click = vi.fn()
+    button.onclick = hidden.onclick = click
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
+  })
+
+  it.each(['同一フォームに複数', '同一フォームに複数で片方が無効', 'form属性で別フォームに所属'])('保存先が%sなら何も押さない', async (condition) => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    if (condition !== 'form属性で別フォームに所属') {
       const copy = button.cloneNode(true) as HTMLButtonElement
+      copy.disabled = condition === '同一フォームに複数で片方が無効'
       button.after(copy)
       makeVisible(copy)
     } else {

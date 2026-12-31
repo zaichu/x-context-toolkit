@@ -766,6 +766,22 @@ describe('ブロックボタンのクリック挙動', () => {
     )
   })
 
+  it('確認を閉じた後に英語の短縮形で失敗が出たら1回だけ通知し再試行できる', async () => {
+    const sendMessage = stubSendMessage()
+    const article = buildTweetArticle('testuser')
+    document.body.append(article)
+    const button = insertBlockButton(article)!
+    appendMenuAndPersistentDialog(article, ({ dialog }) => {
+      dialog.remove()
+      setTimeout(() => {
+        document.body.insertAdjacentHTML('beforeend', '<div role="alert">Couldn\'t block this user.</div>')
+      }, 110)
+    })
+
+    await clickAndWaitForFailure(button)
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'notifyFailure' }))
+  })
+
   it.each(['エラー', '再確認'])('同じ投稿者のシートが%s付きで再描画されたら通知し再試行できる', async (state) => {
     vi.useFakeTimers()
     const sendMessage = stubSendMessage()
