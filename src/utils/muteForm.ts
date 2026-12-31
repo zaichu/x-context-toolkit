@@ -137,9 +137,14 @@ const findKeywordInput = (): HTMLInputElement | null | undefined => {
   return fields.length > 1 ? null : fields[0]
 }
 
-const isVisibleButton = (button: HTMLButtonElement): boolean =>
-  button.checkVisibility?.({ visibilityProperty: true }) ??
-  (!!button.offsetParent && getComputedStyle(button).visibility === 'visible')
+const isVisibleButton = (button: HTMLButtonElement): boolean => {
+  if (typeof button.checkVisibility === 'function') {
+    return button.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  }
+  if (!button.offsetParent) return false
+  const style = getComputedStyle(button)
+  return style.visibility === 'visible' && style.opacity !== '0'
+}
 
 const isUsableButton = (button: HTMLButtonElement): boolean =>
   !!button.offsetParent && !button.matches(':disabled') &&

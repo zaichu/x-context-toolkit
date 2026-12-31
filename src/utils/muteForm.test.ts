@@ -499,11 +499,17 @@ describe('fillMuteKeywordForm', () => {
     expect(onSave).toHaveBeenCalledOnce()
   })
 
-  it('同じ識別子の保存ボタンが非表示でも、表示中の1つが有効になるまで待って1回だけ押す', async () => {
+  it.each(['hidden', '透明'])('同じ識別子の複製が%sなら、表示中の保存ボタンが有効になるまで待って1回だけ押す', async state => {
     vi.useFakeTimers()
     const { input, button } = renderMuteKeywordForm()
     const hidden = button.cloneNode(true) as HTMLButtonElement
-    hidden.hidden = true
+    if (state === 'hidden') {
+      hidden.hidden = true
+    } else {
+      makeVisible(hidden)
+      hidden.style.opacity = '0'
+      hidden.checkVisibility = options => !options?.opacityProperty || getComputedStyle(hidden).opacity !== '0'
+    }
     button.before(hidden)
     button.disabled = true
     input.oninput = () => {
@@ -518,6 +524,22 @@ describe('fillMuteKeywordForm', () => {
     expect(hiddenClick).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalledOnce()
     await expect(result).resolves.toMatchObject({ success: true })
+  })
+
+  it('保存ボタンが完全に透明なものとhiddenのものだけならどちらも押さない', async () => {
+    vi.useFakeTimers()
+    const { button } = renderMuteKeywordForm()
+    const hidden = button.cloneNode(true) as HTMLButtonElement
+    hidden.hidden = true
+    button.after(hidden)
+    button.style.opacity = '0'
+    const click = vi.fn()
+    button.onclick = hidden.onclick = click
+
+    const result = fillMuteKeywordForm('テスト')
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
+    await expect(result).resolves.toEqual({ success: false })
   })
 
   it.each(['同一フォームに複数', '同一フォームに複数で片方が無効', 'form属性で別フォームに所属'])('保存先が%sなら何も押さない', async (condition) => {
