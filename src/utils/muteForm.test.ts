@@ -12,6 +12,14 @@ const makeVisible = (element: HTMLElement): void => {
   Object.defineProperty(element, 'offsetParent', { get: () => document.body, configurable: true })
 }
 
+const useChrome120Visibility = (button: HTMLButtonElement) => {
+  button.checkVisibility = options => {
+    const style = getComputedStyle(button)
+    return (!options?.checkOpacity || style.opacity !== '0') &&
+      (!options?.checkVisibilityCSS || style.visibility === 'visible')
+  }
+}
+
 const renderMuteKeywordForm = (): { input: HTMLInputElement; button: HTMLButtonElement } => {
   document.body.innerHTML = `
     <div data-testid="primaryColumn">
@@ -499,7 +507,7 @@ describe('fillMuteKeywordForm', () => {
     expect(onSave).toHaveBeenCalledOnce()
   })
 
-  it.each(['hidden', '透明'])('同じ識別子の複製が%sなら、表示中の保存ボタンが有効になるまで待って1回だけ押す', async state => {
+  it.each(['hidden', '透明', 'visibility: hidden'])('同じ識別子の複製が%sなら、表示中の保存ボタンが有効になるまで待って1回だけ押す', async state => {
     vi.useFakeTimers()
     const { input, button } = renderMuteKeywordForm()
     const hidden = button.cloneNode(true) as HTMLButtonElement
@@ -507,8 +515,9 @@ describe('fillMuteKeywordForm', () => {
       hidden.hidden = true
     } else {
       makeVisible(hidden)
-      hidden.style.opacity = '0'
-      hidden.checkVisibility = options => !options?.opacityProperty || getComputedStyle(hidden).opacity !== '0'
+      if (state === '透明') hidden.style.opacity = '0'
+      else hidden.style.visibility = 'hidden'
+      useChrome120Visibility(hidden)
     }
     button.before(hidden)
     button.disabled = true
@@ -526,13 +535,14 @@ describe('fillMuteKeywordForm', () => {
     await expect(result).resolves.toMatchObject({ success: true })
   })
 
-  it('保存ボタンが完全に透明なものとhiddenのものだけならどちらも押さない', async () => {
+  it.each(['Chrome 120', 'APIなし'])('保存ボタンが完全に透明なものとhiddenのものだけならどちらも押さない（%s）', async browser => {
     vi.useFakeTimers()
     const { button } = renderMuteKeywordForm()
     const hidden = button.cloneNode(true) as HTMLButtonElement
     hidden.hidden = true
     button.after(hidden)
     button.style.opacity = '0'
+    if (browser === 'Chrome 120') useChrome120Visibility(button)
     const click = vi.fn()
     button.onclick = hidden.onclick = click
 

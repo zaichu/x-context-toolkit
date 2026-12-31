@@ -139,7 +139,7 @@ const findKeywordInput = (): HTMLInputElement | null | undefined => {
 
 const isVisibleButton = (button: HTMLButtonElement): boolean => {
   if (typeof button.checkVisibility === 'function') {
-    return button.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    return button.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
   }
   if (!button.offsetParent) return false
   const style = getComputedStyle(button)
