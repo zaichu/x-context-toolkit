@@ -137,6 +137,10 @@ const findKeywordInput = (): HTMLInputElement | null | undefined => {
   return fields.length > 1 ? null : fields[0]
 }
 
+const isVisibleButton = (button: HTMLButtonElement): boolean =>
+  button.checkVisibility?.({ visibilityProperty: true }) ??
+  (!!button.offsetParent && getComputedStyle(button).visibility === 'visible')
+
 const isUsableButton = (button: HTMLButtonElement): boolean =>
   !!button.offsetParent && !button.matches(':disabled') &&
   !button.closest('[aria-disabled="true"], [inert]') && getComputedStyle(button).visibility === 'visible'
@@ -156,7 +160,7 @@ const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | unde
   const form = input.form
   const identified = Array.from(document.querySelectorAll<HTMLButtonElement>(SELECTORS.addButton))
   const sameForm = identified.filter(button => button.form === form)
-  if (sameForm.length) return singleSaveButton(sameForm)
+  if (sameForm.length) return singleSaveButton(sameForm.filter(isVisibleButton))
 
   const controls = form?.elements ?? input.closest(SELECTORS.container)?.querySelectorAll('button')
   const buttons = Array.from(controls ?? []).filter((button): button is HTMLButtonElement =>
@@ -167,7 +171,7 @@ const findAddButton = (input: HTMLInputElement): HTMLButtonElement | null | unde
   if (!form) return undefined
 
   const outside = identified.filter(button => !button.form)
-  if (outside.length) return singleSaveButton(outside)
+  if (outside.length) return singleSaveButton(outside.filter(isVisibleButton))
   return singleSaveButton(buttons.filter(button => button.getAttribute('type') === 'submit'))
 }
 
