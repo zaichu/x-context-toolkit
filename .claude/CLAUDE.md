@@ -38,9 +38,7 @@ src/
 
 ### 1. ミュートキーワード追加（右クリック・ポップアップ共通）
 - 受付はService Workerの`muteQueue`へenqueueし、X側への保存はキュー内で直列に処理する
-- 既に開いているX設定タブ（`add_muted_keyword`/`muted_keywords`）があれば再利用し、なければ`active: false`の非アクティブ一時タブで`https://x.com/settings/add_muted_keyword`を開く
-- フォームへの入力・保存はコンテンツスクリプトがDOM操作で行い、一時タブは成否にかかわらず処理後に閉じる
-- 失敗時は通知で知らせる
+- コンテンツスクリプトが DOM から入力・保存する。失敗や保存未確認は通知する。
 
 ### 2. 🚫ブロックボタン
 - タイムライン上の各ポストの投稿ヘッダー（Grokボタンの隣）に🚫ボタンを常設
@@ -57,10 +55,9 @@ src/
 - 保存ボタン: `button[data-testid="settingsDetailSave"]`
 
 ### タブ管理
-- `chrome.tabs.create({ active: false })` で非アクティブ一時タブを作成
-- `chrome.tabs.query()` で既存のX設定タブを探索・再利用
+- `chrome.tabs.query()` で追加画面と一覧を検索し、追加画面を優先する。再利用できなければ `chrome.tabs.create({ active: false })` で一時タブを開く
 - `chrome.tabs.sendMessage()` でコンテンツスクリプト連携（受信先未準備エラーのみ短い間隔で再試行）
-- `chrome.tabs.remove()` で一時タブを閉じる
+- 一時タブが非アクティブで追加画面か一覧の読み込みが完了し、遷移予定がない場合だけ `chrome.tabs.remove()` で閉じる
 
 ## 開発時の注意
 

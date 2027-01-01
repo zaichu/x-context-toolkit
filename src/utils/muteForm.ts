@@ -38,15 +38,22 @@ export const prepareAndFillMuteKeywordForm = async (keyword: string): Promise<Fi
   return fillMuteKeywordForm(keyword)
 }
 
-const waitForAddKeywordLink = async (): Promise<HTMLAnchorElement | null> => {
-  const link = await waitForCondition<HTMLAnchorElement>(
-    () => (document.querySelector(ADD_KEYWORD_LINK_SELECTOR) as HTMLAnchorElement | null) ?? undefined,
-    {
-      timeoutMs: ADD_KEYWORD_LINK_TIMEOUT_MS,
-      pollIntervalMs: 100,
-      observeTarget: document,
-      observeOptions: { childList: true, subtree: true },
+const waitForFormElement = <T>(find: () => T | undefined, timeoutMs: number, attributeFilter?: string[]) =>
+  waitForCondition(find, {
+    timeoutMs,
+    pollIntervalMs: 100,
+    observeTarget: document,
+    observeOptions: {
+      childList: true,
+      subtree: true,
+      ...(attributeFilter && { attributes: true, attributeFilter }),
     },
+  })
+
+const waitForAddKeywordLink = async () => {
+  const link = await waitForFormElement(
+    () => document.querySelector<HTMLAnchorElement>(ADD_KEYWORD_LINK_SELECTOR) ?? undefined,
+    ADD_KEYWORD_LINK_TIMEOUT_MS,
   )
   return link ?? null
 }
@@ -106,22 +113,8 @@ export const fillMuteKeywordForm = async (keyword: string): Promise<FillMuteKeyw
   }
 }
 
-// キーワード入力欄が読み込まれるまで待機し、見つかった要素を返す
 const waitForKeywordInput = () =>
-  waitForCondition<HTMLInputElement | null>(
-    findEditableKeywordInput,
-    {
-      timeoutMs: KEYWORD_INPUT_TIMEOUT_MS,
-      pollIntervalMs: 100,
-      observeTarget: document,
-      observeOptions: {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['disabled', 'style', 'hidden', 'class'],
-      },
-    },
-  )
+  waitForFormElement(findEditableKeywordInput, KEYWORD_INPUT_TIMEOUT_MS, ['disabled', 'style', 'hidden', 'class'])
 
 const findEditableKeywordInput = () => {
   if (isMuteKeywordsListPage()) return undefined
@@ -193,21 +186,11 @@ const setNativeInputValue = (input: HTMLInputElement, value: string) => {
   setter?.call(input, value)
 }
 
-// 追加ボタンが有効になるまで条件待ちする（固定スリープではなく、MutationObserver＋バックストップpollでDOM状態を確認する）
-const waitForAddButtonEnabled = async (input: HTMLInputElement): Promise<HTMLButtonElement | null> => {
-  const button = await waitForCondition<HTMLButtonElement | null>(
+const waitForAddButtonEnabled = async (input: HTMLInputElement) => {
+  const button = await waitForFormElement(
     () => isMuteKeywordPage() ? findAddButton(input) : null,
-    {
-      timeoutMs: ADD_BUTTON_TIMEOUT_MS,
-      pollIntervalMs: 100,
-      observeTarget: document,
-      observeOptions: {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['disabled', 'aria-disabled', 'style', 'hidden', 'class'],
-      },
-    },
+    ADD_BUTTON_TIMEOUT_MS,
+    ['disabled', 'aria-disabled', 'style', 'hidden', 'class'],
   )
   return button ?? null
 }

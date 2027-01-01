@@ -18,36 +18,25 @@ export const waitForCondition = <T>(
     let observer: MutationObserver | undefined
 
     const cleanup = () => {
+      settled = true
       observer?.disconnect()
-      if (intervalId !== undefined) clearInterval(intervalId)
-      if (timeoutId !== undefined) clearTimeout(timeoutId)
+      clearInterval(intervalId)
+      clearTimeout(timeoutId)
     }
 
-    const settleResolve = (value: T | undefined) => {
-      if (settled) return
-      settled = true
-      cleanup()
-      resolve(value)
-    }
-
-    const settleReject = (error: unknown) => {
-      if (settled) return
-      settled = true
-      cleanup()
-      reject(error)
-    }
-
-    const runCheck = (): void => {
+    const runCheck = (last = false): void => {
       if (settled) return
       let value: T | undefined
       try {
         value = check()
       } catch (error) {
-        settleReject(error)
+        cleanup()
+        reject(error)
         return
       }
-      if (value !== undefined) {
-        settleResolve(value)
+      if (last || value !== undefined) {
+        cleanup()
+        resolve(value)
       }
     }
 
@@ -60,10 +49,7 @@ export const waitForCondition = <T>(
     // 同期checkより前にinterval/timeoutを用意してから初回checkを行う
     // （登録直後のmutationを落とさないため、observeは初回checkより前に済ませておく）
     const intervalId = setInterval(() => runCheck(), pollIntervalMs)
-    const timeoutId = setTimeout(() => {
-      runCheck()
-      if (!settled) settleResolve(undefined)
-    }, timeoutMs)
+    const timeoutId = setTimeout(() => runCheck(true), timeoutMs)
 
     runCheck()
   })

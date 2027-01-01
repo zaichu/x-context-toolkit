@@ -91,21 +91,16 @@ describe('SPA遷移でのボタン付け直し', () => {
     mod.stopTweetObserver()
   })
 
-  it('pushStateによるSPA遷移で付け直す', async () => {
+  it.each(['pushState', 'replaceState'] as const)('%sでDOMの変更を待たず既存投稿に付け直す', async method => {
     mockIsMutePage = true
     const mod = await import('./index')
-    mod.handleUrlChange()
-    mod.observeUrlChange()
-
-    mockIsMutePage = false
-    history.pushState({}, '', '/home')
-
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
+    expect(article.querySelector('.block-button')).toBeNull()
 
-    await vi.waitFor(() => {
-      expect(article.querySelector('.block-button')).not.toBeNull()
-    })
+    mockIsMutePage = false
+    history[method]({}, '', '/home?via=' + method)
+    expect(article.querySelector('.block-button')).not.toBeNull()
     mod.stopTweetObserver()
   })
 })
