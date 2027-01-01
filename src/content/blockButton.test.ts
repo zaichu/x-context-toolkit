@@ -493,6 +493,52 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(confirmedBeforePaint).toBe(true)
   })
 
+  it('メニュー待ちに「…」が消えても同じ投稿者の処理中・完了状態を引き継ぐ', async () => {
+    vi.useFakeTimers()
+    const sendMessage = stubSendMessage()
+    const article = buildTweetArticle('alice')
+    document.body.append(article)
+    const observer = observeTweetArticles()
+    const button = () => article.querySelector<HTMLButtonElement>('.block-button')!
+    const redraw = async (nextAuthor?: string) => {
+      const caret = article.querySelector('[data-testid="caret"]')!
+      const parent = caret.parentElement!
+      caret.remove()
+      await Promise.resolve()
+      expect(button()).toBeNull()
+      if (nextAuthor) {
+        for (const link of article.querySelectorAll('a')) link.href = '/' + nextAuthor
+      }
+      parent.append(caret.cloneNode(true))
+      await Promise.resolve()
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
+    }
+    try {
+      const idle = button().textContent
+      button().click()
+      await redraw()
+      expect(button().disabled).toBe(true)
+
+      const confirm = vi.fn()
+      appendGlobalMenuAndConfirm('alice').confirmButton.addEventListener('click', confirm)
+      await vi.runAllTimersAsync()
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(sendMessage).not.toHaveBeenCalled()
+      const done = button().textContent
+      expect(done).not.toBe(idle)
+
+      await redraw()
+      expect(button().disabled).toBe(true)
+      expect(button().textContent).toBe(done)
+
+      await redraw('bob')
+      expect(button().disabled).toBe(false)
+      expect(button().textContent).toBe(idle)
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it.each([40, 850])('公式メニューが%dms遅れても一度だけ確定する', async (delay) => {
     vi.useFakeTimers()
     const sendMessage = stubSendMessage()

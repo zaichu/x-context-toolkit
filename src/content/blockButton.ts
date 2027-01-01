@@ -12,7 +12,7 @@ const TWEET_SELECTOR = 'article[data-testid="tweet"]'
 const CARET_SELECTOR = '[data-testid="caret"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
 const pendingAuthors = new Set<string>()
-const buttonAuthors = new WeakMap<HTMLButtonElement, string>()
+const blockActions = new WeakMap<HTMLElement, { author: string; button: HTMLButtonElement }>()
 
 const AUTHOR_LINK_SELECTOR = [
   '[data-testid="Tweet-User-Avatar"] a[href]',
@@ -110,11 +110,11 @@ const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, fail
   button.title = state === 'failed' && failureReason ? failureReason : 'このユーザーをブロック'
 }
 
-const resetIfAuthorChanged = (article: HTMLElement, button: HTMLButtonElement): void => {
-  const author = buttonAuthors.get(button)
-  if (author && extractTweetAuthorUsername(article)?.toLowerCase() !== author) {
-    buttonAuthors.delete(button)
-    setButtonState(button, 'idle')
+const resetIfAuthorChanged = (article: HTMLElement): void => {
+  const action = blockActions.get(article)
+  if (action && extractTweetAuthorUsername(article)?.toLowerCase() !== action.author) {
+    blockActions.delete(article)
+    setButtonState(action.button, 'idle')
   }
 }
 
@@ -141,7 +141,8 @@ const handleBlockButtonClick = async (
 
   const author = username.toLowerCase()
   if (pendingAuthors.has(author)) return
-  buttonAuthors.set(button, author)
+  const action = { author, button }
+  blockActions.set(article, action)
   if (getCurrentUsername()?.toLowerCase() === author) {
     return showFailure(button, '自分自身はブロックできません')
   }
@@ -157,8 +158,8 @@ const handleBlockButtonClick = async (
     pendingAuthors.delete(author)
   }
 
-  resetIfAuthorChanged(article, button)
-  if (buttonAuthors.get(button) !== author) return
+  resetIfAuthorChanged(article)
+  if (blockActions.get(article) !== action) return
   if (success) {
     setButtonState(button, 'done')
   } else {
@@ -181,11 +182,9 @@ const createBlockButton = (article: HTMLElement): HTMLButtonElement => {
 
 // articleにブロックボタンを挿入する（二重挿入は防止する）
 export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | null => {
+  resetIfAuthorChanged(article)
   const existing = findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
-  if (existing) {
-    resetIfAuthorChanged(article, existing)
-    if (existing.nextElementSibling?.matches(CARET_SELECTOR)) return null
-  }
+  if (existing?.nextElementSibling?.matches(CARET_SELECTOR)) return null
 
   const caretButton = findTweetCaretButton(article)
   const parent = caretButton?.parentElement
@@ -194,7 +193,7 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
     return null
   }
 
-  const button = existing ?? createBlockButton(article)
+  const button = existing ?? blockActions.get(article)?.button ?? createBlockButton(article)
   button.className = caretButton.className
   button.classList.add(BLOCK_BUTTON_CLASS)
 
