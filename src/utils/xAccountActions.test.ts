@@ -274,22 +274,25 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
   })
 
-  it('ダイアログのない#layers配下のボタンは位置だけで選ばない', () => {
-    document.body.innerHTML = `
-      <div id="layers">
+  const layers = (role: string, title = '', label = '') => `
+    <div id="layers" role="${role}">
+      <h2>${title}</h2>
+      <div></div>
+      <div><div><div><div><div><div>
         <div></div>
-        <div><div><div><div><div><div>
+        <div>
           <div></div>
           <div>
             <div></div>
-            <div>
-              <div></div>
-              <div><button id="expected-confirm"></button><button>cancel</button></div>
-            </div>
+            <div><button id="xpath-confirm">${label}</button><button>cancel</button></div>
           </div>
-        </div></div></div></div></div></div>
-      </div>
-    `
+        </div>
+      </div></div></div></div></div></div>
+    </div>
+  `
+
+  it('ダイアログのない#layers配下のボタンは位置だけで選ばない', () => {
+    document.body.innerHTML = layers('presentation', 'Block @alice?')
 
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
@@ -299,50 +302,16 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
-  it('testid・文言・XPathが共存する場合はtestidを優先する', () => {
+  it.each([true, false])('識別子付きボタンが有効=%sのとき、識別子・文言・XPathの順に選ぶ', enabled => {
     document.body.innerHTML = `
-      <div id="layers">
-        <div></div>
-        <div><div><div><div><div><div>
-          <div></div>
-          <div>
-            <div></div>
-            <div>
-              <div></div>
-              <div><button id="xpath-confirm"></button><button>cancel</button></div>
-            </div>
-          </div>
-        </div></div></div></div></div></div>
-      </div>
+      ${layers('dialog', 'Block @alice?')}
       <div role="alertdialog">Block @alice?
         <button id="text-confirm">Block</button>
       </div>
       <button id="testid-confirm" data-testid="confirmationSheetConfirm">Block @alice</button>
     `
-    expect(findBlockConfirmButton('alice')?.id).toBe('testid-confirm')
-  })
-
-  it('testidが無効な場合はダイアログ内の文言ボタンをXPathより優先する', () => {
-    document.body.innerHTML = `
-      <div id="layers">
-        <div></div>
-        <div><div><div><div><div><div>
-          <div></div>
-          <div>
-            <div></div>
-            <div>
-              <div></div>
-              <div><button id="xpath-confirm"></button><button>cancel</button></div>
-            </div>
-          </div>
-        </div></div></div></div></div></div>
-      </div>
-      <div role="alertdialog">Block @alice?
-        <button id="text-confirm">Block</button>
-      </div>
-      <button id="testid-confirm" data-testid="confirmationSheetConfirm" disabled>Block</button>
-    `
-    expect(findBlockConfirmButton('alice')?.id).toBe('text-confirm')
+    document.querySelector<HTMLButtonElement>('#testid-confirm')!.disabled = !enabled
+    expect(findBlockConfirmButton('alice')?.id).toBe(enabled ? 'testid-confirm' : 'text-confirm')
   })
 
   it('解除ラベルのボタンは選ばず通常のブロックボタンを選ぶ', () => {
@@ -365,44 +334,14 @@ describe('findBlockConfirmButton', () => {
     ['Block @alice2?', ''],
     ['Block @alice?', 'Cancel'],
   ])('XPathでブロック操作と対象を確かめられない候補は選ばない %s %s', (title, label) => {
-    document.body.innerHTML = `
-      <div id="layers" role="dialog">
-        <h2>${title}</h2>
-        <div></div>
-        <div><div><div><div><div><div>
-          <div></div>
-          <div>
-            <div></div>
-            <div>
-              <div></div>
-              <div><button id="xpath-confirm">${label}</button><button>cancel</button></div>
-            </div>
-          </div>
-        </div></div></div></div></div></div>
-      </div>
-    `
+    document.body.innerHTML = layers('dialog', title, label)
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
   it('対象とブロック操作を確認できる場合のみXPathを使い警告を出す', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      document.body.innerHTML = `
-        <div id="layers" role="alertdialog">
-          <h2>Block @Alice?</h2>
-          <div></div>
-          <div><div><div><div><div><div>
-            <div></div>
-            <div>
-              <div></div>
-              <div>
-                <div></div>
-                <div><button id="xpath-confirm"></button><button>cancel</button></div>
-              </div>
-            </div>
-          </div></div></div></div></div></div>
-        </div>
-      `
+      document.body.innerHTML = layers('alertdialog', 'Block @Alice?')
       expect(findBlockConfirmButton('alice')?.id).toBe('xpath-confirm')
       expect(warn).toHaveBeenCalledOnce()
       document.body.insertAdjacentHTML('beforeend', '<h2 id="title">Block @bob?</h2>')

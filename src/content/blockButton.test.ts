@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   extractTweetAuthorUsername,
   getCurrentUsername,
-  hasBlockButton,
   insertBlockButton,
   observeTweetArticles,
 } from './blockButton'
@@ -34,6 +33,32 @@ const buildTweetArticle = (username: string, withCaret = true): HTMLElement => {
 
 const showBlocked = (username: string) => {
   document.body.insertAdjacentHTML('beforeend', `<div role="status">@${username}さんをブロックしました</div>`)
+}
+
+const appendMenuItem = (username: string) => {
+  const menuItem = document.createElement('div')
+  menuItem.setAttribute('role', 'menuitem')
+  menuItem.textContent = `Block @${username}`
+  document.body.appendChild(menuItem)
+  return menuItem
+}
+
+const createConfirmButton = (username: string) => {
+  const confirmButton = document.createElement('button')
+  confirmButton.dataset.testid = 'confirmationSheetConfirm'
+  confirmButton.textContent = `Block @${username}`
+  confirmButton.addEventListener('click', () => {
+    confirmButton.remove()
+    showBlocked(username)
+  })
+  return confirmButton
+}
+
+const appendGlobalMenuAndConfirm = (username: string) => {
+  const menuItem = appendMenuItem(username)
+  const confirmButton = createConfirmButton(username)
+  menuItem.addEventListener('click', () => document.body.append(confirmButton))
+  return { menuItem, confirmButton }
 }
 
 const stubSendMessage = () => {
@@ -95,7 +120,7 @@ describe('getCurrentUsername', () => {
   })
 })
 
-describe('insertBlockButton / hasBlockButton', () => {
+describe('insertBlockButton', () => {
   afterEach(() => {
     document.body.innerHTML = ''
   })
@@ -112,7 +137,8 @@ describe('insertBlockButton / hasBlockButton', () => {
     expect(button?.getAttribute('title')).toBe('このユーザーをブロック')
     expect(button?.type).toBe('button')
     expect(button?.textContent).toBe('🚫')
-    expect(hasBlockButton(article)).toBe(true)
+    expect(button?.closest('article')).toBe(article)
+    expect(article.querySelectorAll('.block-button')).toHaveLength(1)
   })
 
   it('二重挿入を防止する', () => {
@@ -220,6 +246,8 @@ describe('insertBlockButton / hasBlockButton', () => {
 describe('ブロックボタンの状態別スタイル', () => {
   afterEach(() => {
     document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 
   it('処理中(processing)はidleと視覚的に区別できる', async () => {
@@ -238,11 +266,10 @@ describe('ブロックボタンの状態別スタイル', () => {
     expect(button.style.cursor).not.toBe(idleCursor)
 
     await vi.runAllTimersAsync()
-    vi.unstubAllGlobals()
-    vi.useRealTimers()
   })
 
   it('完了(done)は🚫から✅に表示が変わり視覚的に区別できる', async () => {
+    vi.useFakeTimers()
     stubSendMessage()
 
     const article = buildTweetArticle('testuser')
@@ -251,29 +278,14 @@ describe('ブロックボタンの状態別スタイル', () => {
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
-
-      const confirmButton = document.createElement('button')
-      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block @testuser'
-      document.body.appendChild(confirmButton)
-
-      confirmButton.addEventListener('click', () => {
-        confirmButton.remove()
-        showBlocked('testuser')
-      })
+      appendMenuItem('testuser')
+      document.body.append(createConfirmButton('testuser'))
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
 
-    await vi.waitFor(() => {
-      expect(button.textContent).toBe('✅')
-    })
-
-    vi.unstubAllGlobals()
+    await vi.runAllTimersAsync()
+    expect(button.textContent).toBe('✅')
   })
 })
 
@@ -290,10 +302,10 @@ describe('observeTweetArticles', () => {
     document.body.append(article)
     const observer = observeTweetArticles()
     try {
-      expect(hasBlockButton(article)).toBe(false)
+      expect(article.querySelector('.block-button')).toBeNull()
       grok.setAttribute('aria-label', 'Grok')
       await Promise.resolve()
-      expect(hasBlockButton(article)).toBe(true)
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
     } finally {
       observer.disconnect()
     }
@@ -305,7 +317,7 @@ describe('observeTweetArticles', () => {
 
     const observer = observeTweetArticles(document.body)
 
-    expect(hasBlockButton(article)).toBe(true)
+    expect(article.querySelectorAll('.block-button')).toHaveLength(1)
     observer.disconnect()
   })
 
@@ -315,9 +327,7 @@ describe('observeTweetArticles', () => {
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
 
-    await vi.waitFor(() => {
-      expect(hasBlockButton(article)).toBe(true)
-    })
+    await vi.waitFor(() => expect(article.querySelectorAll('.block-button')).toHaveLength(1))
 
     observer.disconnect()
   })
@@ -352,7 +362,7 @@ describe('observeTweetArticles', () => {
 
     article.prepend(headerActions)
 
-    await vi.waitFor(() => expect(hasBlockButton(article)).toBe(true))
+    await vi.waitFor(() => expect(article.querySelectorAll('.block-button')).toHaveLength(1))
     observer.disconnect()
   })
 
@@ -364,8 +374,8 @@ describe('observeTweetArticles', () => {
     document.body.append(outer)
     const observer = observeTweetArticles()
     try {
-      expect(hasBlockButton(inner)).toBe(true)
-      expect.soft(hasBlockButton(outer)).toBe(false)
+      expect(inner.querySelectorAll('.block-button')).toHaveLength(1)
+      expect(outer.querySelectorAll('.block-button')).toHaveLength(1)
       outer.append(actions)
       await Promise.resolve()
       expect(actions.querySelectorAll('.block-button')).toHaveLength(1)
@@ -404,36 +414,13 @@ describe('ブロックボタンのクリック挙動', () => {
     vi.useRealTimers()
   })
 
-  const appendGlobalMenuAndConfirm = (username: string) => {
-    const menuItem = document.createElement('div')
-    menuItem.setAttribute('role', 'menuitem')
-    menuItem.textContent = `Block @${username}`
-    document.body.appendChild(menuItem)
-
-    const confirmButton = document.createElement('button')
-    confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-    confirmButton.textContent = `Block @${username}`
-    menuItem.addEventListener('click', () => {
-      document.body.appendChild(confirmButton)
-      confirmButton.addEventListener('click', () => {
-        confirmButton.remove()
-        showBlocked(username)
-      })
-    })
-
-    return { menuItem, confirmButton }
-  }
-
   const appendMenuAndPersistentDialog = (
     article: HTMLElement,
-    onConfirm?: (context: { confirmButton: HTMLButtonElement; dialog: HTMLDivElement }) => void,
+    onConfirm: (context: { confirmButton: HTMLButtonElement; dialog: HTMLDivElement }) => void,
   ) => {
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
+      const menuItem = appendMenuItem('testuser')
 
       const dialog = document.createElement('div')
       dialog.setAttribute('role', 'alertdialog')
@@ -444,15 +431,12 @@ describe('ブロックボタンのクリック挙動', () => {
       menuItem.addEventListener('click', () => {
         document.body.appendChild(dialog)
       })
-      if (onConfirm) {
-        confirmButton.addEventListener('click', () => {
-          onConfirm({ confirmButton, dialog })
-        })
-      }
+      confirmButton.addEventListener('click', () => onConfirm({ confirmButton, dialog }))
     })
   }
 
-  it('1クリックでcaretメニューを開き、block項目と確認ボタンを押して完了表示になる', async () => {
+  it.each([1, 2])('%d回クリックしてもメニューと確認を一度だけ押して完了する', async count => {
+    vi.useFakeTimers()
     const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
@@ -460,24 +444,26 @@ describe('ブロックボタンのクリック挙動', () => {
     const button = insertBlockButton(article)!
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
-    const caretClickSpy = vi.fn()
+    const clicks: string[] = []
     caretButton.addEventListener('click', () => {
-      caretClickSpy()
-      appendGlobalMenuAndConfirm('testuser')
+      clicks.push('caret')
+      const { menuItem, confirmButton } = appendGlobalMenuAndConfirm('testuser')
+      menuItem.addEventListener('click', () => clicks.push('block'))
+      confirmButton.addEventListener('click', () => clicks.push('confirm'))
     })
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
-    await vi.waitFor(() => {
-      expect(button.textContent).toBe('✅')
-    })
-
-    expect(caretClickSpy).toHaveBeenCalledOnce()
+    for (let i = 0; i < count; i++) {
+      button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    }
+    await vi.runAllTimersAsync()
+    expect(button.textContent).toBe('✅')
+    expect(clicks).toEqual(['caret', 'block', 'confirm'])
     expect(button.disabled).toBe(true)
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
   it('確認シートが描画される前に確定ボタンを押す', async () => {
+    vi.useFakeTimers()
     stubSendMessage()
 
     const article = buildTweetArticle('testuser')
@@ -493,19 +479,18 @@ describe('ブロックボタンのクリック挙動', () => {
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      const { menuItem, confirmButton } = appendGlobalMenuAndConfirm('testuser')
-      menuItem.addEventListener('click', () => {
-        confirmButton.addEventListener('click', () => {
-          confirmedBeforePaint = !painted
-        }, { once: true })
-      }, { once: true })
+      const { confirmButton } = appendGlobalMenuAndConfirm('testuser')
+      confirmButton.addEventListener('click', () => {
+        confirmedBeforePaint = !painted
+      })
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     animationCallbacks.forEach((callback) => callback(0))
     painted = true
 
-    await vi.waitFor(() => expect(button.textContent).toBe('✅'))
+    await vi.runAllTimersAsync()
+    expect(button.textContent).toBe('✅')
     expect(confirmedBeforePaint).toBe(true)
   })
 
@@ -553,6 +538,7 @@ describe('ブロックボタンのクリック挙動', () => {
   })
 
   it('確認ボタンがメニュー押下より遅れて出現しても待って押す', async () => {
+    vi.useFakeTimers()
     const sendMessage = stubSendMessage()
 
     const article = buildTweetArticle('testuser')
@@ -561,27 +547,16 @@ describe('ブロックボタンのクリック挙動', () => {
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
+      const menuItem = appendMenuItem('testuser')
       menuItem.addEventListener('click', () => {
-        setTimeout(() => {
-          const confirmButton = document.createElement('button')
-          confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-          confirmButton.textContent = 'Block @testuser'
-          document.body.appendChild(confirmButton)
-          confirmButton.addEventListener('click', () => {
-            confirmButton.remove()
-            showBlocked('testuser')
-          })
-        }, 10)
+        setTimeout(() => document.body.append(createConfirmButton('testuser')), 10)
       }, { once: true })
     })
 
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
 
-    await vi.waitFor(() => expect(button.textContent).toBe('✅'))
+    await vi.runAllTimersAsync()
+    expect(button.textContent).toBe('✅')
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
@@ -593,15 +568,14 @@ describe('ブロックボタンのクリック挙動', () => {
     const button = insertBlockButton(article)!
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
+    const click = vi.fn()
     caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
+      appendMenuItem('testuser').addEventListener('click', click)
     })
 
     await clickAndWaitForFailure(button)
 
+    expect(click).toHaveBeenCalledOnce()
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
@@ -615,10 +589,7 @@ describe('ブロックボタンのクリック挙動', () => {
     const article = buildTweetArticle('alice')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
-    const menu = document.createElement('div')
-    menu.setAttribute('role', 'menuitem')
-    menu.textContent = 'Block @alice'
-    document.body.appendChild(menu)
+    const menu = appendMenuItem('alice')
     const confirm = vi.fn()
     const showDialog = () => {
       const dialog = document.createElement('div')
@@ -647,22 +618,17 @@ describe('ブロックボタンのクリック挙動', () => {
     document.body.appendChild(articleA)
     const buttonA = insertBlockButton(articleA)!
 
+    const open = vi.fn()
+    const wrongMenuClickSpy = vi.fn()
     const caretButton = articleA.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      // userA向けのcaretを開いたのに、間違って別ユーザー向けの項目しか無い状況を再現する
-      appendGlobalMenuAndConfirm('userB')
-    })
-
-    const wrongMenuClickSpy = vi.fn()
-    document.addEventListener('click', (event) => {
-      const target = event.target as HTMLElement
-      if (target.getAttribute?.('role') === 'menuitem') {
-        wrongMenuClickSpy(target.textContent)
-      }
+      open()
+      appendMenuItem('userB').addEventListener('click', wrongMenuClickSpy)
     })
 
     await clickAndWaitForFailure(buttonA)
 
+    expect(open).toHaveBeenCalledOnce()
     expect(wrongMenuClickSpy).not.toHaveBeenCalled()
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
@@ -676,11 +642,7 @@ describe('ブロックボタンのクリック挙動', () => {
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
 
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
-    await vi.waitFor(() => {
-      expect(button.disabled).toBe(false)
-    })
+    await clickAndWaitForFailure(button)
 
     expect(sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'notifyFailure' })
@@ -693,25 +655,11 @@ describe('ブロックボタンのクリック挙動', () => {
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
+    const open = vi.fn()
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', open)
 
     await clickAndWaitForFailure(button)
-
-    expect(sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'notifyFailure' })
-    )
-  })
-
-  it('確認ボタンのクリック後にシートが閉じない場合は再操作可能に戻し通知する', async () => {
-    const sendMessage = stubSendMessage()
-
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    const button = insertBlockButton(article)!
-
-    appendMenuAndPersistentDialog(article)
-
-    await clickAndWaitForFailure(button)
-
+    expect(open).toHaveBeenCalledOnce()
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
     expect(sendMessage).toHaveBeenCalledWith(
@@ -719,51 +667,26 @@ describe('ブロックボタンのクリック挙動', () => {
     )
   })
 
-  it('確認ボタンが送信中にdisabled化してもシートが残れば成功にしない', async () => {
+  it.each(['残る', '無効になる', '無効な別ボタンに替わる'])('確認ボタンが%s場合にシートが残れば失敗する', async state => {
     const sendMessage = stubSendMessage()
-
     const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
-
-    appendMenuAndPersistentDialog(article, ({ confirmButton }) => {
-      confirmButton.disabled = true
-    })
-
-    await clickAndWaitForFailure(button)
-
-    expect(button.textContent).toBe('⚠️')
-    expect(button.title).toContain('@testuser')
-    expect(sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'notifyFailure' })
-    )
-  })
-
-  it('確認ボタンがdisabledな別ボタンへ置き換わってもシートが残れば成功にしない', async () => {
-    const sendMessage = stubSendMessage()
-
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    const button = insertBlockButton(article)!
-
+    const confirm = vi.fn()
     appendMenuAndPersistentDialog(article, ({ confirmButton, dialog }) => {
-      confirmButton.remove()
-      const replacement = document.createElement('button')
-      replacement.textContent = 'Block'
-      replacement.disabled = true
-      dialog.appendChild(replacement)
-      const error = document.createElement('div')
-      error.textContent = '通信に失敗しました'
-      dialog.appendChild(error)
+      confirm()
+      if (state === '無効になる') confirmButton.disabled = true
+      if (state === '無効な別ボタンに替わる') {
+        confirmButton.remove()
+        dialog.insertAdjacentHTML('beforeend', '<button disabled>Block</button><div>通信に失敗しました</div>')
+      }
     })
 
     await clickAndWaitForFailure(button)
-
+    expect(confirm).toHaveBeenCalledOnce()
     expect(button.textContent).toBe('⚠️')
     expect(button.title).toContain('@testuser')
-    expect(sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'notifyFailure' })
-    )
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ action: 'notifyFailure' }))
   })
 
   it('確認を閉じた後に英語の短縮形で失敗が出たら1回だけ通知し再試行できる', async () => {
@@ -914,31 +837,6 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(open).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(3000)
   })
-
-  it('処理中の二重クリックは無視しcaretメニューを多重に開かない', async () => {
-    const sendMessage = stubSendMessage()
-
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    const button = insertBlockButton(article)!
-
-    const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
-    const caretClickSpy = vi.fn()
-    caretButton.addEventListener('click', () => {
-      caretClickSpy()
-      appendGlobalMenuAndConfirm('testuser')
-    })
-
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-
-    await vi.waitFor(() => {
-      expect(button.textContent).toBe('✅')
-    })
-
-    expect(caretClickSpy).toHaveBeenCalledOnce()
-    expect(sendMessage).not.toHaveBeenCalled()
-  })
 })
 
 describe('ブロック失敗のその場表示', () => {
@@ -947,19 +845,6 @@ describe('ブロック失敗のその場表示', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     vi.useRealTimers()
-  })
-
-  it('失敗時はその場で分かる表示になり再試行できる', async () => {
-    stubSendMessage()
-
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-    const button = insertBlockButton(article)!
-
-    await clickAndWaitForFailure(button)
-
-    expect(button.textContent).toBe('⚠️')
-    expect(button.title).toContain('@testuser')
   })
 
   it('失敗後に再試行して成功できる', async () => {
@@ -974,20 +859,8 @@ describe('ブロック失敗のその場表示', () => {
 
     const caretButton = article.querySelector('[data-testid="caret"]') as HTMLButtonElement
     caretButton.addEventListener('click', () => {
-      const menuItem = document.createElement('div')
-      menuItem.setAttribute('role', 'menuitem')
-      menuItem.textContent = 'Block @testuser'
-      document.body.appendChild(menuItem)
-
-      const confirmButton = document.createElement('button')
-      confirmButton.setAttribute('data-testid', 'confirmationSheetConfirm')
-      confirmButton.textContent = 'Block @testuser'
-      document.body.appendChild(confirmButton)
-
-      confirmButton.addEventListener('click', () => {
-        confirmButton.remove()
-        showBlocked('testuser')
-      })
+      appendMenuItem('testuser')
+      document.body.append(createConfirmButton('testuser'))
     })
 
     button.click()
