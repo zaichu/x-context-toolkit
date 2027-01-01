@@ -5,8 +5,8 @@ import {
   findBlockMenuItem,
   findBlockConfirmButton,
   pressBlockConfirmButton,
+  waitForBlockAction,
 } from '../utils/xAccountActions'
-import { waitForCondition } from '../utils/waitForCondition'
 
 const TWEET_SELECTOR = 'article[data-testid="tweet"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
@@ -61,14 +61,6 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   cancelable: true,
 })
 
-const waitForAction = <T extends HTMLElement>(find: () => T | null) =>
-  waitForCondition(() => find() ?? undefined, {
-    timeoutMs: 2_000,
-    pollIntervalMs: 50,
-    observeTarget: document,
-    observeOptions: { childList: true, subtree: true, characterData: true },
-  })
-
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
   const caretButton = findTweetCaretButton(article)
@@ -84,11 +76,11 @@ const blockTweetAuthor = async (article: HTMLElement, username: string): Promise
 
   const findMenu = () => findBlockMenuItem(username)
   const findConfirm = () => findBlockConfirmButton(username)
-  const menuItem = findMenu() ?? await waitForAction(findMenu)
+  const menuItem = findMenu() ?? await waitForBlockAction(findMenu)
   if (!menuItem || !stillTarget() || findMenu() !== menuItem) return false
   menuItem.dispatchEvent(createClickEvent())
 
-  const confirmButton = findConfirm() ?? await waitForAction(findConfirm)
+  const confirmButton = findConfirm() ?? await waitForBlockAction(findConfirm)
   if (!confirmButton || !stillTarget()) return false
   return pressBlockConfirmButton(confirmButton, username)
 }
@@ -108,20 +100,15 @@ const applyBaseButtonStyle = (button: HTMLButtonElement): void => {
   button.style.margin = '0'
   button.style.lineHeight = '1'
   button.style.fontSize = '16px'
-  button.style.cursor = 'pointer'
 }
 
 // ブロックボタンの見た目を状態ごとに更新する（disabled/processing/done/failedを視覚的に区別する）
 const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, failureReason?: string): void => {
   button.disabled = state === 'processing' || state === 'done'
   button.textContent = state === 'done' ? '✅' : state === 'failed' ? '⚠️' : '🚫'
-  button.style.opacity = state === 'processing' || state === 'done' ? '0.6' : '1'
-  button.style.cursor = state === 'processing' || state === 'done' ? 'default' : 'pointer'
-  if (state === 'failed' && failureReason) {
-    button.title = failureReason
-  } else {
-    button.title = 'このユーザーをブロック'
-  }
+  button.style.cursor = button.disabled ? 'default' : 'pointer'
+  button.style.opacity = button.disabled ? '0.6' : '1'
+  button.title = state === 'failed' && failureReason ? failureReason : 'このユーザーをブロック'
 }
 
 const resetIfAuthorChanged = (article: HTMLElement, button: HTMLButtonElement): void => {
@@ -132,8 +119,8 @@ const resetIfAuthorChanged = (article: HTMLElement, button: HTMLButtonElement): 
   }
 }
 
-// 失敗を拡張機能の通知として表示する
-const notifyFailure = (message: string): void => {
+const showFailure = (button: HTMLButtonElement, message: string): void => {
+  setButtonState(button, 'failed', message)
   void chrome.runtime.sendMessage({ action: 'notifyFailure', message })
 }
 
@@ -151,21 +138,13 @@ const handleBlockButtonClick = async (
   }
 
   const username = extractTweetAuthorUsername(article)
-  if (!username) {
-    const reason = '投稿者を特定できませんでした'
-    setButtonState(button, 'failed', reason)
-    notifyFailure(reason)
-    return
-  }
+  if (!username) return showFailure(button, '投稿者を特定できませんでした')
 
   const author = username.toLowerCase()
   if (pendingAuthors.has(author)) return
   buttonAuthors.set(button, author)
   if (getCurrentUsername()?.toLowerCase() === author) {
-    const reason = '自分自身はブロックできません'
-    setButtonState(button, 'failed', reason)
-    notifyFailure(reason)
-    return
+    return showFailure(button, '自分自身はブロックできません')
   }
 
   pendingAuthors.add(author)
@@ -184,9 +163,7 @@ const handleBlockButtonClick = async (
   if (success) {
     setButtonState(button, 'done')
   } else {
-    const reason = `@${username} のブロックを確認できませんでした`
-    setButtonState(button, 'failed', reason)
-    notifyFailure(reason)
+    showFailure(button, `@${username} のブロックを確認できませんでした`)
   }
 }
 
@@ -196,11 +173,9 @@ const createBlockButton = (grokButton: HTMLButtonElement): HTMLButtonElement => 
   button.className = grokButton.className
   button.classList.add(BLOCK_BUTTON_CLASS)
   button.setAttribute('aria-label', 'ブロック')
-  button.setAttribute('title', 'このユーザーをブロック')
   button.type = 'button'
-  button.textContent = '🚫'
   applyBaseButtonStyle(button)
-  button.style.opacity = '1'
+  setButtonState(button, 'idle')
   return button
 }
 
@@ -222,14 +197,9 @@ const findGrokButton = (article: HTMLElement): HTMLButtonElement | null => {
   return candidate
 }
 
-const findBlockButton = (article: HTMLElement) =>
-  findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
-
-export const hasBlockButton = (article: HTMLElement): boolean => findBlockButton(article) !== null
-
 // articleにブロックボタンを挿入する（二重挿入は防止する）
 export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | null => {
-  const existing = findBlockButton(article)
+  const existing = findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
   if (existing) {
     resetIfAuthorChanged(article, existing)
     return null

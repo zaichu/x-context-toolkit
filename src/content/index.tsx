@@ -11,7 +11,6 @@ import { observeTweetArticles } from './blockButton'
 console.log('X Context Toolkit コンテンツスクリプトが読み込まれました')
 
 let tweetObserver: MutationObserver | null = null
-let lastUrl = typeof location !== 'undefined' ? location.href : ''
 let urlObserverInstalled = false
 
 export const startTweetObserver = (): void => {
@@ -40,6 +39,7 @@ const initialize = () => {
     console.log('Xのミュートキーワード設定ページを検出しました')
   }
   handleUrlChange()
+  observeUrlChange()
 }
 
 export const observeUrlChange = (): void => {
@@ -47,7 +47,7 @@ export const observeUrlChange = (): void => {
     return
   }
   urlObserverInstalled = true
-  lastUrl = location.href
+  let lastUrl = location.href
   const checkAndReattach = (): void => {
     if (location.href === lastUrl) {
       return
@@ -55,17 +55,13 @@ export const observeUrlChange = (): void => {
     lastUrl = location.href
     handleUrlChange()
   }
-  const originalPushState = history.pushState.bind(history)
-  const originalReplaceState = history.replaceState.bind(history)
-  history.pushState = (...args: Parameters<typeof history.pushState>) => {
-    const result = originalPushState(...args)
-    checkAndReattach()
-    return result
-  }
-  history.replaceState = (...args: Parameters<typeof history.replaceState>) => {
-    const result = originalReplaceState(...args)
-    checkAndReattach()
-    return result
+  for (const method of ['pushState', 'replaceState'] as const) {
+    const original = history[method].bind(history)
+    history[method] = (...args) => {
+      const result = original(...args)
+      checkAndReattach()
+      return result
+    }
   }
   window.addEventListener('popstate', checkAndReattach)
   new MutationObserver(checkAndReattach).observe(document, { childList: true, subtree: true })
@@ -122,11 +118,7 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
 
 // ページ読み込み完了時の初期化
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => {
-    initialize()
-    observeUrlChange()
-  })
+  document.addEventListener('DOMContentLoaded', initialize)
 } else {
   initialize()
-  observeUrlChange()
 }

@@ -35,24 +35,16 @@ export const validateMuteKeyword = (raw: string): { keyword: string } | { error:
 }
 
 export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
-  const queue: string[] = []
-  // キュー投入済み・処理中のキーワード（完了後は削除し再追加を許可する）
+  // Setの挿入順が処理順。先頭は通知が終わるまで処理中として残す。
   const pending = new Set<string>()
-  // 処理ループが二重起動しないようにするbusy flag。
-  // enqueueからprocessNextを同期呼び出しするため、Promiseチェーンではなくこのフラグで直列性を保証する
-  let processing = false
 
   // 呼び出し元（enqueue）から同期的に呼び出すことで、戻る前に
   // addMuteKeywordToXの呼び出し（＝最初の非同期Chrome API呼び出し）を開始させる。
   // これによりsendResponse後・呼び出し元終了後にService Workerが「保留中の処理なし」と
   // 判断されて停止するのを防ぐ。
   const processNext = (): void => {
-    if (processing) return
-
-    const keyword = queue.shift()
+    const [keyword] = pending
     if (keyword === undefined) return
-
-    processing = true
 
     const run = async (): Promise<void> => {
       let unconfirmed = false
@@ -69,7 +61,6 @@ export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
 
     void run().finally(() => {
       pending.delete(keyword)
-      processing = false
       processNext()
     })
   }
@@ -86,9 +77,7 @@ export const createMuteQueue = (deps: MuteQueueDeps): MuteQueue => {
     }
 
     pending.add(keyword)
-    queue.push(keyword)
-    // sendResponse前に同期的に処理を開始させる（詳細は上のprocessNextコメント参照）
-    processNext()
+    if (pending.size === 1) processNext()
 
     return { accepted: true }
   }

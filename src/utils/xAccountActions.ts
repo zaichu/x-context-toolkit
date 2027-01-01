@@ -105,8 +105,7 @@ const confirmationText = (node: Node): string => {
   return Array.from(node.childNodes, confirmationText).join('')
 }
 
-const matchesSheetTarget = (sheet: Element, target: string): boolean => {
-  const body = confirmationText(sheet).toLowerCase()
+const matchesSheetTarget = (sheet: Element, target: string, body = confirmationText(sheet).toLowerCase()): boolean => {
   if (!matchesTarget(body, target, true)) return false
   if (!matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)) return false
   const labelledBy = sheet.getAttribute('aria-labelledby')?.trim()
@@ -118,15 +117,14 @@ const matchesSheetTarget = (sheet: Element, target: string): boolean => {
   })
 }
 
-const isBlockConfirmButton = (button: HTMLButtonElement, username: string): boolean => {
-  const target = `@${username.toLowerCase()}`
-  return canPressBlock(button, target) && matchesSheetTarget(button.closest(DIALOG_SELECTOR) ?? button, target)
-}
+const isBlockConfirmButton = (button: HTMLButtonElement, target: string): boolean =>
+  canPressBlock(button, target) && matchesSheetTarget(button.closest(DIALOG_SELECTOR) ?? button, target)
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
+  const target = `@${username.toLowerCase()}`
   for (const selector of ['button[data-testid="confirmationSheetConfirm"]', `:is(${DIALOG_SELECTOR}) button`]) {
     const matches = Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
-      .filter(button => isBlockConfirmButton(button, username))
+      .filter(button => isBlockConfirmButton(button, target))
     if (matches.length > 1) return null
     if (matches.length === 1) return matches[0]
   }
@@ -142,11 +140,11 @@ export const findBlockConfirmButton = (username: string): HTMLButtonElement | nu
   if (!(xConfirmButton instanceof HTMLButtonElement) || !isAvailable(xConfirmButton)) return null
   if (xConfirmButton.textContent?.trim() || xConfirmButton.getAttribute('aria-label')?.trim()) return null
   const sheet = xConfirmButton.closest(DIALOG_SELECTOR)
-  const targetMention = `@${username}`.toLowerCase()
-  if (!sheet || !matchesSheetTarget(sheet, targetMention)) return null
+  if (!sheet) return null
   const text = confirmationText(sheet).toLowerCase()
+  if (!matchesSheetTarget(sheet, target, text)) return null
   const question = text.split(/[?？]/, 1)[0].trim().replace(/しますか$/, '')
-  if (!question.includes(targetMention) || !isBlockAction(question, targetMention)) return null
+  if (!question.includes(target) || !isBlockAction(question, target)) return null
   console.warn('findBlockConfirmButton: absolute XPath fallback matched')
   return xConfirmButton
 }
@@ -164,24 +162,27 @@ const hasBlockConfirmation = (username: string): boolean => {
   return false
 }
 
+export const waitForBlockAction = <T>(find: () => T | null | undefined, timeoutMs = 2_000) =>
+  waitForCondition(() => find() ?? undefined, {
+    timeoutMs,
+    pollIntervalMs: 50,
+    observeTarget: document,
+    observeOptions: { childList: true, subtree: true, characterData: true },
+  })
+
 export const pressBlockConfirmButton = async (confirmButton: HTMLButtonElement, username: string): Promise<boolean> => {
   if (findBlockConfirmButton(username) !== confirmButton) return false
   const hasNewFailure = createFailureCheck()
   const sheet = confirmButton.closest(DIALOG_SELECTOR)
   const isOpen = () => sheet?.isConnected || confirmButton.isConnected || hasBlockConfirmation(username)
-  const options = {
-    pollIntervalMs: 50,
-    observeTarget: document,
-    observeOptions: { childList: true, subtree: true, characterData: true },
-  }
 
   confirmButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-  const closed = await waitForCondition(() => {
+  const closed = await waitForBlockAction(() => {
     if (hasNewFailure()) return false
     return isOpen() ? undefined : true
-  }, { ...options, timeoutMs: 2_000 })
+  })
   if (!closed) return false
 
-  const failed = await waitForCondition(() => hasNewFailure() || undefined, { ...options, timeoutMs: ERROR_GRACE_MS })
+  const failed = await waitForBlockAction(() => hasNewFailure() || undefined, ERROR_GRACE_MS)
   return !failed && !isOpen()
 }
