@@ -9,6 +9,7 @@ import {
 } from '../utils/xAccountActions'
 
 const TWEET_SELECTOR = 'article[data-testid="tweet"]'
+const CARET_SELECTOR = '[data-testid="caret"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
 const pendingAuthors = new Set<string>()
 const buttonAuthors = new WeakMap<HTMLButtonElement, string>()
@@ -52,7 +53,7 @@ const findInTweet = <T extends HTMLElement>(article: HTMLElement, selector: stri
 
 // 対象articleに属するcaret（その他）メニューボタンを検索する
 const findTweetCaretButton = (article: HTMLElement): HTMLButtonElement | null =>
-  findInTweet<HTMLButtonElement>(article, '[data-testid="caret"]')
+  findInTweet<HTMLButtonElement>(article, CARET_SELECTOR)
 
 const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   bubbles: true,
@@ -166,14 +167,15 @@ const handleBlockButtonClick = async (
 }
 
 // ブロックボタンを生成する
-const createBlockButton = (caretButton: HTMLButtonElement): HTMLButtonElement => {
+const createBlockButton = (article: HTMLElement): HTMLButtonElement => {
   const button = document.createElement('button')
-  button.className = caretButton.className
-  button.classList.add(BLOCK_BUTTON_CLASS)
   button.setAttribute('aria-label', 'ブロック')
   button.type = 'button'
   applyBaseButtonStyle(button)
   setButtonState(button, 'idle')
+  button.addEventListener('click', (event) => {
+    void handleBlockButtonClick(article, button, event)
+  })
   return button
 }
 
@@ -182,17 +184,19 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
   const existing = findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
   if (existing) {
     resetIfAuthorChanged(article, existing)
-    return null
+    if (existing.nextElementSibling?.matches(CARET_SELECTOR)) return null
   }
 
   const caretButton = findTweetCaretButton(article)
   const parent = caretButton?.parentElement
-  if (!caretButton || !parent) return null
+  if (!caretButton || !parent) {
+    existing?.remove()
+    return null
+  }
 
-  const button = createBlockButton(caretButton)
-  button.addEventListener('click', (event) => {
-    void handleBlockButtonClick(article, button, event)
-  })
+  const button = existing ?? createBlockButton(article)
+  button.className = caretButton.className
+  button.classList.add(BLOCK_BUTTON_CLASS)
 
   // Reactが元の親から「…」を外せるよう、Xの要素は移動しない。
   if (parent !== article) {
@@ -202,7 +206,7 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
   }
   caretButton.before(button)
 
-  return button
+  return existing ? null : button
 }
 
 // React SPAで動的追加されるポストへMutationObserverで追従し、🚫ボタンを挿入する
@@ -212,7 +216,9 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
   const observer = new MutationObserver((mutations) => {
     const articles = new Set<HTMLElement>()
     for (const mutation of mutations) {
-      if (mutation.type === 'attributes' && mutation.target instanceof HTMLElement) {
+      const removedCaret = mutation.removedNodes.length > 0 &&
+        Array.from(mutation.removedNodes).some(node => node instanceof Element && node.matches(CARET_SELECTOR))
+      if ((mutation.type === 'attributes' || removedCaret) && mutation.target instanceof HTMLElement) {
         const article = mutation.target.closest<HTMLElement>(TWEET_SELECTOR)
         if (article) articles.add(article)
       }

@@ -254,6 +254,40 @@ describe('observeTweetArticles', () => {
     document.body.innerHTML = ''
   })
 
+  it('Reactが操作枠を残して「…」を描き直しても、その直前だけにボタンを置く', async () => {
+    const article = document.createElement('article')
+    article.dataset.testid = 'tweet'
+    document.body.append(article)
+    const root = createRoot(article)
+    const render = (side: 'left' | 'right' | null) => flushSync(() => root.render(
+      createElement('header', null, ['left', 'right'].map(key =>
+        createElement('div', { key }, side === key && createElement('button', { 'data-testid': 'caret' })),
+      )),
+    ))
+    render('left')
+    const observer = observeTweetArticles()
+    try {
+      const button = article.querySelector('.block-button')!
+      render('right')
+      await Promise.resolve()
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
+      expect(article.querySelector('[data-testid="caret"]')!.previousElementSibling).toBe(button)
+
+      render(null)
+      await Promise.resolve()
+      expect(article.querySelector('.block-button')).toBeNull()
+
+      render('left')
+      await Promise.resolve()
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
+      expect(article.querySelector('[data-testid="caret"]')!.previousElementSibling)
+        .toBe(article.querySelector('.block-button'))
+    } finally {
+      observer.disconnect()
+      root.unmount()
+    }
+  })
+
   it('「…」の識別子だけが後から付いても挿入する', async () => {
     const article = buildTweetArticle('alice')
     const caret = article.querySelector('[data-testid="caret"]')!
