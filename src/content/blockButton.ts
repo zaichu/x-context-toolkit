@@ -216,14 +216,13 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
 
   const observer = new MutationObserver((mutations) => {
     const articles = new Set<HTMLElement>()
-    for (const mutation of mutations) {
-      const removedCaret = mutation.removedNodes.length > 0 &&
-        Array.from(mutation.removedNodes).some(node => node instanceof Element && node.matches(CARET_SELECTOR))
-      if ((mutation.type === 'attributes' || removedCaret) && mutation.target instanceof HTMLElement) {
-        const article = mutation.target.closest<HTMLElement>(TWEET_SELECTOR)
-        if (article) articles.add(article)
+    for (const { type, target, removedNodes, addedNodes } of mutations) {
+      if (target instanceof HTMLElement && (type === 'attributes' || removedNodes.length > 0)) {
+        const article = target.closest<HTMLElement>(TWEET_SELECTOR)
+        const removedCaret = Array.from(removedNodes).some(node => node instanceof Element && node.matches(CARET_SELECTOR))
+        if (article && (type === 'attributes' || removedCaret || blockActions.has(article))) articles.add(article)
       }
-      for (const node of mutation.addedNodes) {
+      for (const node of addedNodes) {
         if (!(node instanceof HTMLElement) || node.classList.contains(BLOCK_BUTTON_CLASS)) continue
         const article = node.closest<HTMLElement>(TWEET_SELECTOR)
         if (article) articles.add(article)

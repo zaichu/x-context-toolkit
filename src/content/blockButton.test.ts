@@ -782,6 +782,40 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(sendMessage).toHaveBeenCalledOnce()
   })
 
+  it('古い投稿者リンクの削除で別の投稿者が確定したら再び操作できる', async () => {
+    vi.useFakeTimers()
+    const article = buildTweetArticle('alice')
+    document.body.append(article)
+    const observer = observeTweetArticles()
+    try {
+      const button = article.querySelector<HTMLButtonElement>('.block-button')!
+      const idle = button.textContent
+      appendGlobalMenuAndConfirm('alice')
+      button.click()
+      await vi.runAllTimersAsync()
+      const done = button.textContent
+      expect(done).not.toBe(idle)
+
+      article.querySelector<HTMLAnchorElement>('[data-testid="Tweet-User-Avatar"] a')!.href = '/bob'
+      await Promise.resolve()
+      expect(button.disabled).toBe(true)
+      expect(button.textContent).toBe(done)
+
+      article.querySelector('[data-testid="User-Name"]')!.remove()
+      await Promise.resolve()
+      expect(button.disabled).toBe(false)
+      expect(button.textContent).toBe(idle)
+
+      const confirm = vi.fn()
+      appendGlobalMenuAndConfirm('bob').confirmButton.addEventListener('click', confirm)
+      button.click()
+      await vi.runAllTimersAsync()
+      expect(confirm).toHaveBeenCalledOnce()
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it.each(['完了後', '確認中'])('%sに投稿者が変わったら前の結果を残さず操作できる', async (timing) => {
     vi.useFakeTimers()
     stubSendMessage()
