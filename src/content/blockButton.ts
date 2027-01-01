@@ -9,9 +9,10 @@ import {
 } from '../utils/xAccountActions'
 
 const TWEET_SELECTOR = 'article[data-testid="tweet"]'
+const CARET_SELECTOR = '[data-testid="caret"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
 const pendingAuthors = new Set<string>()
-const buttonAuthors = new WeakMap<HTMLButtonElement, string>()
+const blockActions = new WeakMap<HTMLElement, { author: string; button: HTMLButtonElement }>()
 
 const AUTHOR_LINK_SELECTOR = [
   '[data-testid="Tweet-User-Avatar"] a[href]',
@@ -44,17 +45,15 @@ export const getCurrentUsername = (): string | null => {
   return extractUsernameFromProfileUrl(href)
 }
 
-const findInTweet = <T extends HTMLElement>(article: HTMLElement, selector: string, root = article): T | null => {
-  const first = root.querySelector<T>(selector)
+const findInTweet = <T extends HTMLElement>(article: HTMLElement, selector: string): T | null => {
+  const first = article.querySelector<T>(selector)
   if (!first || first.closest('article') === article) return first
-  return Array.from(root.querySelectorAll<T>(selector)).find(node => node.closest('article') === article) ?? null
+  return Array.from(article.querySelectorAll<T>(selector)).find(node => node.closest('article') === article) ?? null
 }
 
 // 対象articleに属するcaret（その他）メニューボタンを検索する
-const findTweetCaretButton = (article: HTMLElement): HTMLButtonElement | null => {
-  const button = findInTweet<HTMLButtonElement>(article, '[data-testid="caret"]')
-  return button && !button.disabled ? button : null
-}
+const findTweetCaretButton = (article: HTMLElement): HTMLButtonElement | null =>
+  findInTweet<HTMLButtonElement>(article, CARET_SELECTOR)
 
 const createClickEvent = (): MouseEvent => new MouseEvent('click', {
   bubbles: true,
@@ -64,7 +63,7 @@ const createClickEvent = (): MouseEvent => new MouseEvent('click', {
 // このポストの投稿者をX公式DOM経由でブロックする（別タブ・別ウィンドウは開かない）
 const blockTweetAuthor = async (article: HTMLElement, username: string): Promise<boolean> => {
   const caretButton = findTweetCaretButton(article)
-  if (!caretButton) {
+  if (!caretButton || caretButton.disabled) {
     return false
   }
   caretButton.dispatchEvent(createClickEvent())
@@ -111,11 +110,13 @@ const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, fail
   button.title = state === 'failed' && failureReason ? failureReason : 'このユーザーをブロック'
 }
 
-const resetIfAuthorChanged = (article: HTMLElement, button: HTMLButtonElement): void => {
-  const author = buttonAuthors.get(button)
-  if (author && extractTweetAuthorUsername(article)?.toLowerCase() !== author) {
-    buttonAuthors.delete(button)
-    setButtonState(button, 'idle')
+const resetIfAuthorChanged = (article: HTMLElement): void => {
+  const action = blockActions.get(article)
+  if (!action) return
+  const author = extractTweetAuthorUsername(article)
+  if (author && author.toLowerCase() !== action.author) {
+    blockActions.delete(article)
+    setButtonState(action.button, 'idle')
   }
 }
 
@@ -142,7 +143,8 @@ const handleBlockButtonClick = async (
 
   const author = username.toLowerCase()
   if (pendingAuthors.has(author)) return
-  buttonAuthors.set(button, author)
+  const action = { author, button }
+  blockActions.set(article, action)
   if (getCurrentUsername()?.toLowerCase() === author) {
     return showFailure(button, '自分自身はブロックできません')
   }
@@ -158,8 +160,8 @@ const handleBlockButtonClick = async (
     pendingAuthors.delete(author)
   }
 
-  resetIfAuthorChanged(article, button)
-  if (buttonAuthors.get(button) !== author) return
+  resetIfAuthorChanged(article)
+  if (blockActions.get(article) !== action) return
   if (success) {
     setButtonState(button, 'done')
   } else {
@@ -168,59 +170,44 @@ const handleBlockButtonClick = async (
 }
 
 // ブロックボタンを生成する
-const createBlockButton = (grokButton: HTMLButtonElement): HTMLButtonElement => {
+const createBlockButton = (article: HTMLElement): HTMLButtonElement => {
   const button = document.createElement('button')
-  button.className = grokButton.className
-  button.classList.add(BLOCK_BUTTON_CLASS)
   button.setAttribute('aria-label', 'ブロック')
   button.type = 'button'
   applyBaseButtonStyle(button)
   setButtonState(button, 'idle')
+  button.addEventListener('click', (event) => {
+    void handleBlockButtonClick(article, button, event)
+  })
   return button
-}
-
-const findGrokButton = (article: HTMLElement): HTMLButtonElement | null => {
-  const known = findInTweet(article, '[data-testid="grok-action-button"], [data-testid="Grok"]')
-  if (known) {
-    return known.closest('button') ?? findInTweet<HTMLButtonElement>(article, 'button', known)
-  }
-
-  let candidate: HTMLButtonElement | null = null
-  for (const button of article.querySelectorAll('button')) {
-    const label = button.getAttribute('aria-label')?.trim()
-    if (label ? !/(?:^|\s)Grok\b/i.test(label) : button.textContent.trim() !== 'Grok') continue
-    if (button.closest('article') !== article || button.closest('[hidden], [aria-hidden="true"]')) continue
-    if (button.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false) continue
-    if (candidate) return null
-    candidate = button
-  }
-  return candidate
 }
 
 // articleにブロックボタンを挿入する（二重挿入は防止する）
 export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | null => {
+  resetIfAuthorChanged(article)
   const existing = findInTweet<HTMLButtonElement>(article, `.${BLOCK_BUTTON_CLASS}`)
-  if (existing) {
-    resetIfAuthorChanged(article, existing)
+  if (existing?.nextElementSibling?.matches(CARET_SELECTOR)) return null
+
+  const caretButton = findTweetCaretButton(article)
+  const parent = caretButton?.parentElement
+  if (!caretButton || !parent) {
+    existing?.remove()
     return null
   }
 
-  const grokButton = findGrokButton(article)
-  const grokAction = grokButton?.parentElement
-  if (!grokButton || !grokAction || grokAction === article) return null
+  const button = existing ?? blockActions.get(article)?.button ?? createBlockButton(article)
+  button.className = caretButton.className
+  button.classList.add(BLOCK_BUTTON_CLASS)
 
-  const button = createBlockButton(grokButton)
-  button.addEventListener('click', (event) => {
-    void handleBlockButtonClick(article, button, event)
-  })
+  // Reactが元の親から「…」を外せるよう、Xの要素は移動しない。
+  if (parent !== article) {
+    parent.style.display = 'flex'
+    parent.style.flexDirection = 'row'
+    parent.style.alignItems = 'center'
+  }
+  caretButton.before(button)
 
-  // Reactが枠を元の親から取り外せるよう、Grok枠の中で横に並べる。
-  grokAction.style.display = 'flex'
-  grokAction.style.flexDirection = 'row'
-  grokAction.style.alignItems = 'center'
-  grokAction.prepend(button)
-
-  return button
+  return existing ? null : button
 }
 
 // React SPAで動的追加されるポストへMutationObserverで追従し、🚫ボタンを挿入する
@@ -229,12 +216,13 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
 
   const observer = new MutationObserver((mutations) => {
     const articles = new Set<HTMLElement>()
-    for (const mutation of mutations) {
-      if (mutation.type === 'attributes' && mutation.target instanceof HTMLElement) {
-        const article = mutation.target.closest<HTMLElement>(TWEET_SELECTOR)
-        if (article) articles.add(article)
+    for (const { type, target, removedNodes, addedNodes } of mutations) {
+      if (target instanceof HTMLElement && (type === 'attributes' || removedNodes.length > 0)) {
+        const article = target.closest<HTMLElement>(TWEET_SELECTOR)
+        const removedCaret = Array.from(removedNodes).some(node => node instanceof Element && node.matches(CARET_SELECTOR))
+        if (article && (type === 'attributes' || removedCaret || blockActions.has(article))) articles.add(article)
       }
-      for (const node of mutation.addedNodes) {
+      for (const node of addedNodes) {
         if (!(node instanceof HTMLElement) || node.classList.contains(BLOCK_BUTTON_CLASS)) continue
         const article = node.closest<HTMLElement>(TWEET_SELECTOR)
         if (article) articles.add(article)
@@ -244,7 +232,7 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
     articles.forEach(insertBlockButton)
   })
 
-  observer.observe(root, { childList: true, subtree: true, attributeFilter: ['href', 'data-testid', 'aria-label'] })
+  observer.observe(root, { childList: true, subtree: true, attributeFilter: ['href', 'data-testid'] })
 
   return observer
 }

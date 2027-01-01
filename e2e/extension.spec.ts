@@ -132,15 +132,28 @@ test('保存待ちの一時タブで投稿に移動したら閉じない', async
   expect(settings.isClosed()).toBe(false)
 })
 
-for (const layout of ['rename', 'deferred'] as const) {
-  test(`${layout} / Grokの識別子が変わっても各投稿にブロックボタンを1つ置く`, async ({ context, page }) => {
-    await mockX(context, layout)
-    await page.goto('https://x.com/home')
-    for (const post of await page.getByRole('article').all()) {
-      await expect(post.getByRole('button', { name: 'ブロック' })).toHaveCount(1)
-    }
-  })
-}
+test('Grokが1個・2個・0個の各投稿で「…」の左にあるブロックボタンを押せる', async ({ context, page }) => {
+  await mockX(context, 'deferred')
+  await page.goto('https://x.com/home')
+  const blocked: string[] = []
+  for (const author of ['alice', 'bob', 'carol']) {
+    const post = page.getByRole('article').filter({ hasText: '@' + author })
+    const button = post.getByRole('button', { name: 'ブロック' })
+    await expect(button).toHaveCount(1)
+    await expect(button).toBeVisible()
+    await expect(button).toBeInViewport({ ratio: 1 })
+    const block = await button.boundingBox()
+    const caret = await post.getByTestId('caret').boundingBox()
+    if (!block || !caret) throw new Error('投稿の操作ボタンが見つかりません')
+    const centerY = block.y + block.height / 2
+    expect(block.x + block.width).toBeLessThanOrEqual(caret.x)
+    expect(centerY).toBeGreaterThanOrEqual(caret.y)
+    expect(centerY).toBeLessThanOrEqual(caret.y + caret.height)
+    await button.click()
+    blocked.push(author)
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(blocked)
+  }
+})
 
 test('ブロック確認後に拒否されたら再操作できる', async ({ context, page }) => {
   await mockX(context, 'reject')
@@ -157,7 +170,7 @@ for (const layout of ['form', 'slow'] as const) {
     await mockX(context, layout)
     await page.goto('https://x.com/home')
     const posts = page.getByRole('article')
-    await expect(posts.getByRole('button', { name: 'ブロック' })).toHaveCount(2)
+    await expect(posts.getByRole('button', { name: 'ブロック' })).toHaveCount(3)
     await posts.filter({ hasText: '@bob' }).getByRole('button', { name: 'ブロック' }).click()
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(['bob'])
     await expect(page.getByTestId('block')).toHaveCount(0)

@@ -1,7 +1,7 @@
 import type { BrowserContext } from '@playwright/test'
 import { addUrl, listUrl } from './extension.ts'
 
-type Layout = 'form' | 'separate' | 'missing-save' | 'renamed-save' | 'list-error' | 'slow' | 'reject' | 'rename' | 'deferred'
+type Layout = 'form' | 'separate' | 'missing-save' | 'renamed-save' | 'list-error' | 'slow' | 'reject' | 'deferred'
 
 export async function mockX(context: BrowserContext, layout: Layout = 'form') {
   await context.route(/^https?:/, route => {
@@ -67,18 +67,16 @@ const timeline = (layout: Layout) => `
   <main></main>
   <script>
     const mode = '${layout}'
-    for (const author of ['alice', 'bob']) {
+    for (const [author, count] of [['alice', 1], ['bob', 2], ['carol', 0]]) {
       const post = document.createElement('article')
       post.dataset.testid = 'tweet'
-      post.innerHTML = '<div data-testid="User-Name"><a href="/' + author + '">@' + author + '</a></div>' +
-        '<div><button data-testid="Grok">Grok</button></div><button data-testid="caret">その他</button>'
-      const grok = post.querySelector('button')
-      if (mode === 'rename') grok.dataset.testid = 'renamed'
-      if (mode === 'deferred') {
-        grok.removeAttribute('data-testid')
-        grok.textContent = '✦'
-        setTimeout(() => grok.dataset.testid = 'Grok', 400)
-      }
+      const grok = '<div><button aria-label="Grok">Grok</button></div>'
+      post.innerHTML = '<header><div data-testid="User-Name"><a href="/' + author + '">@' + author + '</a></div>' +
+        (count ? grok : '') + '<div><button aria-label="その他">…</button></div></header>' +
+        (count === 2 ? '<footer>' + grok + '</footer>' : '')
+      const caret = post.querySelector('[aria-label="その他"]')
+      if (mode === 'deferred') setTimeout(() => caret.dataset.testid = 'caret', 400)
+      else caret.dataset.testid = 'caret'
       function openMenu() {
         const block = document.createElement('button')
         block.dataset.testid = 'block'
@@ -106,7 +104,7 @@ const timeline = (layout: Layout) => `
         }
         document.body.append(block)
       }
-      post.querySelector('[data-testid="caret"]').onclick = () => {
+      caret.onclick = () => {
         if (mode === 'slow') setTimeout(openMenu, 850)
         else openMenu()
       }
