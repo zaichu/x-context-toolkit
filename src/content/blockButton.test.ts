@@ -141,105 +141,65 @@ describe('insertBlockButton', () => {
     expect(article.querySelectorAll('.block-button')).toHaveLength(1)
   })
 
-  it('二重挿入を防止する', () => {
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-
-    insertBlockButton(article)
-    const second = insertBlockButton(article)
-
-    expect(second).toBeNull()
+  it.each([
+    ['0個', []],
+    ['1個', ['Grok']],
+    ['2個', ['Grok', 'Grok']],
+    ['名前違い', ['AIアシスタント']],
+  ] as const)('Grokが%sでも「…」の直前に1つだけ挿入する', (_, labels) => {
+    const article = buildTweetArticle('alice')
+    const slot = article.querySelector('.grok-action-slot')!
+    slot.replaceChildren()
+    for (const [i, label] of labels.entries()) {
+      const action = document.createElement('button')
+      action.textContent = label
+      const parent = i === 0 ? slot : article.querySelector('[role="group"]')!
+      parent.append(action)
+    }
+    document.body.append(article)
+    const caret = article.querySelector('[data-testid="caret"]')!
+    const button = insertBlockButton(article)
+    expect(button).not.toBeNull()
+    expect(caret.previousElementSibling).toBe(button)
+    expect(insertBlockButton(article)).toBeNull()
     expect(article.querySelectorAll('.block-button')).toHaveLength(1)
   })
 
-  it('識別子がない場合は同じ投稿の見えるGrok候補が一つのときだけ使う', () => {
-    const article = buildTweetArticle('alice')
-    const other = document.createElement('button')
-    other.textContent = 'Grok'
-    article.querySelector('[role="group"] div')!.append(other)
-    article.append(buildTweetArticle('bob'))
-    document.body.append(article)
-    expect(insertBlockButton(article)).toBeNull()
-    other.hidden = true
-    expect(insertBlockButton(article)).not.toBeNull()
+  it('引用投稿にしか「…」がない場合は元投稿に挿入しない', () => {
+    const outer = buildTweetArticle('outer', false)
+    const inner = buildTweetArticle('inner')
+    outer.append(inner)
+    expect(insertBlockButton(outer)).toBeNull()
+    expect(inner.querySelector('.block-button')).toBeNull()
   })
 
-  it('アクション列が見つからない場合は挿入しない', () => {
-    const article = document.createElement('article')
-    article.setAttribute('data-testid', 'tweet')
-    document.body.appendChild(article)
-
-    expect(insertBlockButton(article)).toBeNull()
-  })
-
-  it('X既存のアクション列を大きく崩さないよう、他のアクションボタンと並んで挿入される', () => {
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-
-    const button = insertBlockButton(article)!
-
-    expect(button.closest('.tweet-header-actions')).not.toBeNull()
-  })
-
-  it('Grokボタンの左側に記事内で挿入される', () => {
-    const article = buildTweetArticle('testuser')
-    document.body.appendChild(article)
-
-    const button = insertBlockButton(article)!
-
-    const grokButton = article.querySelector('button[aria-label="Grokのアクション"]')!
-    expect(article.contains(button)).toBe(true)
-    expect(button.compareDocumentPosition(grokButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('挿入後もReactがGrok枠を外して再表示できる', () => {
+  it('挿入後もReactが「…」の枠を外して再表示できる', () => {
     const article = document.createElement('article')
     document.body.appendChild(article)
     const onUncaughtError = vi.fn()
     const root = createRoot(article, { onUncaughtError })
-    const render = (showGrok: boolean) => flushSync(() => root.render(
+    const render = (showCaret: boolean) => flushSync(() => root.render(
       createElement('header', null,
-        showGrok && createElement('div', null, createElement('button', { 'aria-label': 'Grok' })),
-        createElement('button', { 'data-testid': 'caret' }),
+        createElement('div', null, createElement('button', { 'aria-label': 'Grok' })),
+        showCaret && createElement('div', null, createElement('button', { 'data-testid': 'caret' })),
       ),
     ))
     try {
       render(true)
       const caret = article.querySelector('[data-testid="caret"]')!
+      const parent = caret.parentElement
       expect(insertBlockButton(article)).not.toBeNull()
+      expect(caret.parentElement).toBe(parent)
       render(false)
       expect(onUncaughtError).not.toHaveBeenCalled()
-      expect(article.contains(caret)).toBe(true)
+      expect(article.contains(caret)).toBe(false)
+      expect(article.querySelector('.block-button')).toBeNull()
       render(true)
-      expect(article.querySelector('[aria-label="Grok"]')).not.toBeNull()
-      expect(article.contains(caret)).toBe(true)
+      expect(insertBlockButton(article)).not.toBeNull()
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
     } finally {
       root.unmount()
     }
-  })
-
-  it('元投稿のGrok枠に引用側のボタンしかなければ挿入を待つ', () => {
-    const outer = buildTweetArticle('outer')
-    const slot = outer.querySelector('.grok-action-slot')!
-    slot.innerHTML = '<div data-testid="Grok"></div>'
-    slot.append(buildTweetArticle('inner'))
-    expect(insertBlockButton(outer)).toBeNull()
-  })
-
-  it('識別子がGrokのアイコンにあるときはボタンの外に置く', () => {
-    const article = buildTweetArticle('alice')
-    const grok = article.querySelector('button')!
-    grok.innerHTML = '<span data-testid="Grok"></span>'
-    expect(insertBlockButton(article)?.parentElement).toBe(grok.parentElement)
-  })
-
-  it('Grok領域がまだ生成されていない場合は下部アクション列へフォールバックしない', () => {
-    const article = buildTweetArticle('testuser')
-    article.querySelector('.tweet-header-actions')?.remove()
-    document.body.appendChild(article)
-
-    expect(insertBlockButton(article)).toBeNull()
-    expect(article.querySelector('.block-button')).toBeNull()
   })
 })
 
@@ -254,7 +214,7 @@ describe('ブロックボタンの状態別スタイル', () => {
     vi.useFakeTimers()
     stubSendMessage()
 
-    const article = buildTweetArticle('testuser', false)
+    const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
     const idleOpacity = button.style.opacity
@@ -294,16 +254,15 @@ describe('observeTweetArticles', () => {
     document.body.innerHTML = ''
   })
 
-  it('読み上げ名だけが後から付いても挿入する', async () => {
+  it('「…」の識別子だけが後から付いても挿入する', async () => {
     const article = buildTweetArticle('alice')
-    const grok = article.querySelector('button')!
-    grok.removeAttribute('aria-label')
-    grok.textContent = '✦'
+    const caret = article.querySelector('[data-testid="caret"]')!
+    caret.removeAttribute('data-testid')
     document.body.append(article)
     const observer = observeTweetArticles()
     try {
       expect(article.querySelector('.block-button')).toBeNull()
-      grok.setAttribute('aria-label', 'Grok')
+      caret.setAttribute('data-testid', 'caret')
       await Promise.resolve()
       expect(article.querySelectorAll('.block-button')).toHaveLength(1)
     } finally {
@@ -353,17 +312,23 @@ describe('observeTweetArticles', () => {
     }
   })
 
-  it('article追加後にGrok領域が遅延生成されてもボタンを挿入する', async () => {
+  it('投稿に「…」が遅れて現れたらその直前に挿入する', async () => {
     const article = buildTweetArticle('testuser')
-    const headerActions = article.querySelector('.tweet-header-actions')!
-    headerActions.remove()
+    const caret = article.querySelector('[data-testid="caret"]')!
+    const parent = caret.parentElement!
+    caret.remove()
     document.body.appendChild(article)
     const observer = observeTweetArticles(document.body)
 
-    article.prepend(headerActions)
-
-    await vi.waitFor(() => expect(article.querySelectorAll('.block-button')).toHaveLength(1))
-    observer.disconnect()
+    try {
+      expect(article.querySelector('.block-button')).toBeNull()
+      parent.append(caret)
+      await Promise.resolve()
+      expect(caret.previousElementSibling).toBe(article.querySelector('.block-button'))
+      expect(article.querySelectorAll('.block-button')).toHaveLength(1)
+    } finally {
+      observer.disconnect()
+    }
   })
 
   it('引用側が先に描画されても、後から追加された元投稿の操作欄にボタンを付ける', async () => {
@@ -638,9 +603,10 @@ describe('ブロックボタンのクリック挙動', () => {
   it('caretボタンが見つからない場合は再操作可能に戻し通知する', async () => {
     const sendMessage = stubSendMessage()
 
-    const article = buildTweetArticle('testuser', false)
+    const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
+    article.querySelector('[data-testid="caret"]')!.remove()
 
     await clickAndWaitForFailure(button)
 
@@ -789,9 +755,10 @@ describe('ブロックボタンのクリック挙動', () => {
   it('クリックのデフォルト動作と伝播を止め、ポストへ遷移させない', () => {
     stubSendMessage()
 
-    const article = buildTweetArticle('testuser', false)
+    const article = buildTweetArticle('testuser')
     document.body.appendChild(article)
     const button = insertBlockButton(article)!
+    article.querySelector('[data-testid="caret"]')!.remove()
 
     const parentClickSpy = vi.fn()
     article.addEventListener('click', parentClickSpy)
