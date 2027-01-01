@@ -493,22 +493,23 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(confirmedBeforePaint).toBe(true)
   })
 
-  it('メニュー待ちに「…」が消えても同じ投稿者の処理中・完了状態を引き継ぐ', async () => {
+  it.each(['維持', '一時削除'])('メニュー待ちに「…」が消えても同じ投稿者の状態を引き継ぐ（投稿者リンクを%s）', async (links) => {
     vi.useFakeTimers()
     const sendMessage = stubSendMessage()
     const article = buildTweetArticle('alice')
     document.body.append(article)
     const observer = observeTweetArticles()
     const button = () => article.querySelector<HTMLButtonElement>('.block-button')!
-    const redraw = async (nextAuthor?: string) => {
+    const redraw = async (nextAuthor = 'alice') => {
       const caret = article.querySelector('[data-testid="caret"]')!
       const parent = caret.parentElement!
       caret.remove()
+      if (links === '一時削除') {
+        for (const link of article.querySelectorAll('a')) link.removeAttribute('href')
+      }
       await Promise.resolve()
       expect(button()).toBeNull()
-      if (nextAuthor) {
-        for (const link of article.querySelectorAll('a')) link.href = '/' + nextAuthor
-      }
+      for (const link of article.querySelectorAll('a')) link.href = '/' + nextAuthor
       parent.append(caret.cloneNode(true))
       await Promise.resolve()
       expect(article.querySelectorAll('.block-button')).toHaveLength(1)
@@ -556,14 +557,22 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(sendMessage).not.toHaveBeenCalled()
   })
 
-  it.each(['メニュー', '確認'])('%sを待つ間に投稿者が変わったら先に進まない', async (stage) => {
+  it.each([
+    ['メニュー', '別人'],
+    ['メニュー', '不明'],
+    ['確認', '別人'],
+    ['確認', '不明'],
+  ])('%sを待つ間に投稿者が%sになったら先に進まない', async (stage, state) => {
     vi.useFakeTimers()
     stubSendMessage()
     const article = buildTweetArticle('alice')
     document.body.append(article)
     const click = vi.fn()
     const changeAuthor = () => {
-      for (const link of article.querySelectorAll('a')) link.href = '/bob'
+      for (const link of article.querySelectorAll('a')) {
+        if (state === '不明') link.removeAttribute('href')
+        else link.href = '/bob'
+      }
     }
     article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
       setTimeout(() => {

@@ -112,7 +112,9 @@ const setButtonState = (button: HTMLButtonElement, state: BlockButtonState, fail
 
 const resetIfAuthorChanged = (article: HTMLElement): void => {
   const action = blockActions.get(article)
-  if (action && extractTweetAuthorUsername(article)?.toLowerCase() !== action.author) {
+  if (!action) return
+  const author = extractTweetAuthorUsername(article)
+  if (author && author.toLowerCase() !== action.author) {
     blockActions.delete(article)
     setButtonState(action.button, 'idle')
   }
