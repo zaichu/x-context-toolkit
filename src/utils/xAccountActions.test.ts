@@ -5,6 +5,7 @@ import {
   findBlockMenuItem,
   findBlockConfirmButton,
   pressBlockConfirmButton,
+  trackBlockConfirmation,
 } from './xAccountActions'
 
 describe('extractUsernameFromProfileUrl', () => {
@@ -218,6 +219,18 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('taro_demo')).toBeNull()
     extra.style.opacity = '0'
     expect(findBlockConfirmButton('taro_demo')).toBeNull()
+  })
+
+  it.each(['aria-labelledby', 'aria-describedby'])('読み上げから外れても%sの別人の名前が見えれば確定しない', attribute => {
+    const confirmation = trackBlockConfirmation('taro_demo', () => {
+      document.body.innerHTML = `<div role="dialog" ${attribute}="title">
+        <h2 id="title">Block @taro_demo?<span aria-hidden="true"> @hanako_demo</span></h2>
+        <button>Cancel</button><button>Block</button>
+      </div>`
+    })
+    expect(confirmation.find()).toBeNull()
+    document.querySelector('span')!.hidden = true
+    expect(confirmation.find()).toBe(document.querySelector('button:last-child'))
   })
 
   it('読み上げ用の説明が別人を指したら押さない', () => {

@@ -1,11 +1,13 @@
-export const isPresented = (item: Element, mode: 'visible' | 'accessible' = 'visible'): boolean => {
-  if (item.closest('[hidden], [aria-hidden="true"]')) return false
-  if (mode === 'visible' && item.checkVisibility) return item.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+export type Presentation = 'visible' | 'accessible' | 'both'
+
+export const isPresented = (item: Element, mode: Presentation = 'both'): boolean => {
+  if (item.closest('[hidden]') || (mode !== 'visible' && item.closest('[aria-hidden="true"]'))) return false
+  if (mode === 'both' && item.checkVisibility) return item.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   for (let node: Element | null = item; node; node = node.parentElement) {
     const style = getComputedStyle(node)
     if (style.display === 'none' || style.contentVisibility === 'hidden' ||
       style.visibility === 'hidden' || style.visibility === 'collapse') return false
-    if (mode === 'visible' && style.opacity === '0') return false
+    if (mode !== 'accessible' && style.opacity === '0') return false
   }
   return true
 }

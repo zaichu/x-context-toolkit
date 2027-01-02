@@ -1176,10 +1176,13 @@ describe('投稿のリンクとメニューの位置', () => {
     }
   }
 
-  it('一覧の直後に進捗が出ている間は知らせない', async () => {
+  it.each([
+    '<main><ul></ul><div role="progressbar"></div></main>',
+    '<div role="feed"><ul></ul><section aria-label="さらに投稿を読み込む"><div role="progressbar"></div></section></div>',
+  ])('一覧の直後やフィード内のフッターに進捗が出ている間は知らせない %s', async html => {
     vi.useFakeTimers()
     const notify = stubSendMessage()
-    document.body.innerHTML = '<main><ul></ul><div role="progressbar"></div></main>'
+    document.body.innerHTML = html
     appendPosts(document.querySelector('ul')!)
     const observer = observeTweetArticles()
     try {

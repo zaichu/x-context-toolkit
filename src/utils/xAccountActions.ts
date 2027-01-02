@@ -1,6 +1,6 @@
 // Xのアカウントブロック機能で使うDOM操作ユーティリティ
 import { waitForCondition } from './waitForCondition'
-import { createFailureCheck, ERROR_GRACE_MS, isAvailable, isPresented } from './xNotices'
+import { createFailureCheck, ERROR_GRACE_MS, isAvailable, isPresented, type Presentation } from './xNotices'
 
 // ユーザー名として扱わない予約パス
 export const RESERVED_PROFILE_PATHS = [
@@ -97,7 +97,7 @@ export const findBlockMenuItem = (username: string, root: ParentNode = document)
 }
 
 // textContent だけでは、見出し末尾のユーザー名に隣のボタンの「Block」が連結される。
-const confirmationText = (node: Node, mode: 'visible' | 'accessible' = 'visible'): string => {
+const confirmationText = (node: Node, mode: Presentation = 'both'): string => {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
   if (node instanceof Element && !isPresented(node, mode)) return ''
   const text = Array.from(node.childNodes, child => confirmationText(child, mode)).join('')
@@ -105,22 +105,24 @@ const confirmationText = (node: Node, mode: 'visible' | 'accessible' = 'visible'
 }
 
 const matchesSheetTarget = (sheet: Element, target: string, requireName = false): boolean => {
-  const body = confirmationText(sheet).toLowerCase()
-  const visible = [body]
-  const accessible = [sheet.getAttribute('aria-label') ?? '']
+  const sources = [sheet]
+  const accessible = [sheet.getAttribute('aria-label') ?? '', confirmationText(sheet, 'accessible')]
   const references = [sheet.getAttribute('aria-labelledby'), sheet.getAttribute('aria-describedby')]
   for (const id of references.join(' ').match(/\S+/g) ?? []) {
     const reference = document.getElementById(id)
     if (!reference) {
-      if (!matchesTarget(body, target, false)) return false
+      if (!matchesTarget(confirmationText(sheet).toLowerCase(), target, false)) return false
       continue
     }
-    visible.push(confirmationText(reference).toLowerCase())
+    sources.push(reference)
     // 非表示の子孫まで読み上げるのは、直接の参照先自体が非表示のときだけ。
     const description = isPresented(reference, 'accessible') ? confirmationText(reference, 'accessible') : reference.textContent
     accessible.push(description, reference.getAttribute('aria-label') ?? '')
   }
-  return matchesTarget(visible.join(' '), target, !requireName) &&
+  // 本人の根拠には両方で確認できる名前を使い、別人の名前は片方だけでも拒否する。
+  const text = (mode: Presentation) => sources.map(node => confirmationText(node, mode)).join(' ').toLowerCase()
+  return matchesTarget(text('both'), target, !requireName) &&
+    matchesTarget(text('visible'), target, true) &&
     matchesTarget(accessible.join(' ').toLowerCase(), target, true)
 }
 

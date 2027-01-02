@@ -296,20 +296,21 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
 }
 
 const LOADER_SELECTOR = '[role="progressbar"], [aria-busy="true"]'
-const LIST_SELECTOR = '[role="feed"], [role="list"], ul, ol, section, [role="region"], [role="tabpanel"], main, [role="main"]'
+const loadingRegion = (node: Element) => node.closest('[role="feed"], [role="list"], ul, ol') ??
+  node.closest('section, [role="region"], [role="tabpanel"], main, [role="main"]')
 let warned = false
 const missingButtons = (root: HTMLElement) => {
   if (warned || !root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return false
   const loading = Array.from(root.querySelectorAll(LOADER_SELECTOR))
     .filter(loader => !loader.closest(`aside, nav, [role="complementary"], ${TWEET_SELECTOR}`) && isPresented(loader))
-    .map(loader => loader.closest(LIST_SELECTOR))
+    .map(loadingRegion)
   const self = getCurrentUsername()?.toLowerCase()
   let count = 0
   for (const article of root.querySelectorAll<HTMLElement>(TWEET_SELECTOR)) {
     if (article.parentElement?.closest(TWEET_SELECTOR) || article.closest('[hidden], [aria-hidden="true"]')) continue
     const name = readPost(article)?.username ?? article.textContent.match(/@(\w{1,15})\b/)?.[1]
     if (!name || name.toLowerCase() === self || article.closest('[aria-busy="true"]')) continue
-    if (loading.some(region => region ? region.contains(article) : !article.closest(LIST_SELECTOR))) continue
+    if (loading.some(region => region ? region.contains(article) : !loadingRegion(article))) continue
     if (++count >= 2) return true
   }
   return false
