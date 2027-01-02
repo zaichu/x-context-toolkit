@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url":"https://x.com/"}
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { screenStructure } from './screenStructure'
 
@@ -14,6 +15,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  document.head.querySelector('base')?.remove()
   document.documentElement.removeAttribute('lang')
   document.body.replaceChildren()
   history.replaceState(null, '', '/')
@@ -71,6 +73,22 @@ it('別文書のリンクや不正な符号化は文書内参照とせずに型�
 it('符号化されたプロフィールリンクしかない場合も目印から名前を除外する', () => {
   document.body.insertAdjacentHTML('afterbegin', `<nav><a href="/Demo%5FName"></a>
     <div data-testid="UserAvatar-Container-demo_name"></div><svg><use href="#more-DEMO_NAME"/></svg></nav>`)
+  expect(screenStructure()).not.toMatch(/demo_name|%5F/i)
+})
+
+it.each(['./media', ''])('プロフィール配下の相対リンク "%s" を解決してから名前を復号して除く', href => {
+  history.replaceState(null, '', '/Demo%5FName/with_replies')
+  document.body.insertAdjacentHTML('afterbegin', `<nav><a href="${href}"></a>
+    <div data-testid="UserAvatar-Container-demo_name" data-icon="next-more"></div></nav>`)
+  const text = screenStructure()!
+  expect(text).toContain('data-icon=next-more')
+  expect(text).not.toMatch(/demo_name|%5F/i)
+})
+
+it('文書のbaseを基準にコピー範囲外のdata-hrefも照合する', () => {
+  document.head.insertAdjacentHTML('beforeend', '<base href="https://twitter.com/Demo%5FName/">')
+  document.body.insertAdjacentHTML('beforeend', `<div data-href="likes"></div>
+    <nav><svg><use href="#more-DEMO_NAME"/></svg><div data-slot="demo_name-slot"></div></nav>`)
   expect(screenStructure()).not.toMatch(/demo_name|%5F/i)
 })
 

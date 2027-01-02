@@ -33,12 +33,14 @@ function documentReference(href: string) {
 }
 
 function profileName(href: string) {
-  const path = href.split(/[?#]/, 1)[0]
+  let url: URL | undefined
   try {
-    return extractUsernameFromProfileUrl(decodeURI(path))
+    url = new URL(href, document.baseURI)
+    url.pathname = decodeURI(url.pathname)
   } catch {
-    return extractUsernameFromProfileUrl(path)
+    if (!url) return null
   }
+  return extractUsernameFromProfileUrl(url.href)
 }
 
 export function screenStructure() {
@@ -50,7 +52,7 @@ export function screenStructure() {
   for (const link of document.querySelectorAll('a[href], [data-href]')) {
     for (const key of ['href', 'data-href']) {
       const href = link.getAttribute(key)
-      const name = href && profileName(href)
+      const name = href !== null && profileName(href)
       if (name) names.add(name.toLowerCase())
     }
   }
