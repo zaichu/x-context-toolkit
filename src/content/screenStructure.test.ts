@@ -43,6 +43,37 @@ it('同一文書内のSVG参照先を切り替えると対応する匿名記号�
   expect(before + after).not.toMatch(/secret|example\.invalid/)
 })
 
+it('同じ文書の参照は符号化や相対・絶対URLの違いにかかわらず同じ記号にする', () => {
+  history.replaceState(null, '', '/home#previous')
+  document.body.insertAdjacentHTML('afterbegin', `<nav id="secret-menu">
+    <a href="#secret%2Dmenu"></a><a href="/home#secret-menu"></a>
+    <a href="${location.origin}/home#secret-menu"></a>
+    <svg><use href="#secret%2Dmenu"/></svg><div data-href="./home#secret-menu"></div>
+  </nav>`)
+  const text = screenStructure()!
+  expect(text).toContain('nav id=#1')
+  expect(text.match(/ href=#1\b/g)).toHaveLength(4)
+  expect(text).toContain('data-href=#1')
+  expect(text).not.toMatch(/secret|previous|%2D/)
+})
+
+it('別文書のリンクや不正な符号化は文書内参照とせずに型だけ残す', () => {
+  history.replaceState(null, '', '/home?tab=one')
+  document.body.insertAdjacentHTML('afterbegin', `<nav id="secret-menu">
+    <a href="/home?tab=two#secret-menu"></a><a href="https://example.invalid/home?tab=one#secret-menu"></a>
+    <a href="#secret%ZZ"></a><a href="https://[invalid#secret-menu"></a>
+  </nav>`)
+  const text = screenStructure()!
+  expect(text).not.toMatch(/href=#|secret|example\.invalid|%ZZ/)
+  expect(text).toContain('data-testid=tweet')
+})
+
+it('符号化されたプロフィールリンクしかない場合も目印から名前を除外する', () => {
+  document.body.insertAdjacentHTML('afterbegin', `<nav><a href="/Demo%5FName"></a>
+    <div data-testid="UserAvatar-Container-demo_name"></div><svg><use href="#more-DEMO_NAME"/></svg></nav>`)
+  expect(screenStructure()).not.toMatch(/demo_name|%5F/i)
+})
+
 it('新しい目印を残し、コピー範囲外のプロフィール名でも大文字小文字を問わず除く', () => {
   document.body.insertAdjacentHTML('beforeend', `<a href="https://x.com/Demo_Name?ref=nav"></a>
     <nav><div role="next-role" data-testid="next-Test" data-slot="new_slot" data-icon="more-new">

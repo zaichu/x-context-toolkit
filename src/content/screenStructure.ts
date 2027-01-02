@@ -22,6 +22,25 @@ function linkShape(href: string) {
   return '<リンク>'
 }
 
+function documentReference(href: string) {
+  try {
+    const url = new URL(href, document.baseURI)
+    if (!url.hash || url.href.split('#', 1)[0] !== location.href.split('#', 1)[0]) return null
+    return decodeURIComponent(url.hash.slice(1))
+  } catch {
+    return null
+  }
+}
+
+function profileName(href: string) {
+  const path = href.split(/[?#]/, 1)[0]
+  try {
+    return extractUsernameFromProfileUrl(decodeURI(path))
+  } catch {
+    return extractUsernameFromProfileUrl(path)
+  }
+}
+
 export function screenStructure() {
   if (!document.body || /^\/(?:settings|login|i\/flow\/login)(?:\/|$)/.test(location.pathname)) return null
   const posts = postsWithoutButtons(document.body, 3)
@@ -31,7 +50,7 @@ export function screenStructure() {
   for (const link of document.querySelectorAll('a[href], [data-href]')) {
     for (const key of ['href', 'data-href']) {
       const href = link.getAttribute(key)
-      const name = href && extractUsernameFromProfileUrl(href)
+      const name = href && profileName(href)
       if (name) names.add(name.toLowerCase())
     }
   }
@@ -52,12 +71,12 @@ export function screenStructure() {
     if (!raw) return key
     if (tokens.get(key)?.has(raw) || (markers.includes(key) && safeMarker(raw))) return key + '=' + raw
     if (references.includes(key)) return key + '=' + raw.trim().split(/\s+/, 12).map(symbol).join(' ')
-    if (key === 'href' && raw.startsWith('#') && raw.length > 1) {
-      const id = raw.slice(1)
-      const marker = node.localName === 'use' && safeMarker(id) ? ' (#' + id + ')' : ''
-      return 'href=' + symbol(id) + marker
+    if (key === 'href' || key === 'data-href') {
+      const id = raw.includes('#') && documentReference(raw)
+      if (!id) return key + '=' + linkShape(raw)
+      const icon = key === 'href' && node.localName === 'use' && raw === '#' + id && safeMarker(id)
+      return key + '=' + symbol(id) + (icon ? ' (#' + id + ')' : '')
     }
-    if (key === 'href' || key === 'data-href') return key + '=' + linkShape(raw)
     return key
   }
   const lang = document.documentElement.lang.toLowerCase()
