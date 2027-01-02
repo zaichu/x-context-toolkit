@@ -2,7 +2,7 @@ import type { BrowserContext } from '@playwright/test'
 
 export const markers = ['data-testid', 'data-slot', 'data-href', 'data-icon', 'use', 'id', 'class', 'aria-label'] as const
 type Variant = typeof markers[number] | 'all' | 'wrap' | 'unwrap' | 'english' | 'wrong-menu' | 'wrong-dialog'
-  | 'replace' | 'reject' | 'broken' | 'normal'
+  | 'grok' | 'replace' | 'reject' | 'broken' | 'normal'
 
 export async function mockNewX(context: BrowserContext, variant: Variant = 'normal') {
   const omit = ['all', 'wrap', 'unwrap'].includes(variant) ? markers : [variant]
@@ -21,6 +21,7 @@ export async function mockNewX(context: BrowserContext, variant: Variant = 'norm
           <div id="_r_${i}_-author"><a href="/${author}">${['太郎','花子','自分'][i]}</a>
           <a tabindex="-1" href="/${author}"><span>@${author}</span></a></div>
           <a id="_r_${i}_-time" href="${path}">${en ? '1h' : '1時間'}</a></div>
+        ${variant === 'grok' ? '<div><button aria-haspopup="menu">Grok</button></div>' : ''}
         ${variant === 'wrap' ? `<div>${actions}</div>` : actions}
         <span id="_r_${i}_-text">本文</span>
         ${i === 0 ? `<div role="link" data-slot="embedded-tweet-frame" data-href="/hanako_demo/status/90">
@@ -56,7 +57,7 @@ export async function mockNewX(context: BrowserContext, variant: Variant = 'norm
     document.querySelectorAll('button').forEach(button => button.onclick = () => record('unexpected'))
     frames.forEach((frame, i) => {
       const author = frame.querySelector('span').textContent
-      const caret = frame.querySelector('button')
+      const caret = frame.querySelector('button.x-button')
       caret.id = '_r_trigger_' + i
       if (mode === 'broken') {
         frame.querySelectorAll('a').forEach(a => a.removeAttribute('href'))
@@ -107,6 +108,10 @@ export async function mockNewX(context: BrowserContext, variant: Variant = 'norm
             '</h2><p>' + author + '</p><button>${en ? 'Cancel' : 'キャンセル'}</button><button>${en ? 'Block' : 'ブロック'}</button>'
           strip(dialog)
           if (dialog.firstElementChild.id) dialog.setAttribute('aria-labelledby', dialog.firstElementChild.id)
+          dialog.querySelector('button').onclick = () => {
+            record('cancel')
+            dialog.remove()
+          }
           dialog.lastElementChild.onclick = () => {
             record('confirm ' + target)
             dialog.remove()

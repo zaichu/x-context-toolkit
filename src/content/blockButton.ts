@@ -3,10 +3,11 @@
 import {
   extractUsernameFromProfileUrl,
   findBlockMenuItem,
-  findBlockConfirmButton,
+  trackBlockConfirmation,
   pressBlockConfirmButton,
   waitForBlockAction,
 } from '../utils/xAccountActions'
+import { isPresented } from '../utils/xNotices'
 
 const TWEET_SELECTOR = 'article:not([role="none"]), [role="article"]'
 const BLOCK_BUTTON_CLASS = 'block-button'
@@ -75,24 +76,24 @@ const findTweetCaretButton = (article: HTMLElement, time: HTMLAnchorElement | nu
   }
   if (!time) return null
   const walker = document.createTreeWalker(article, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-    acceptNode: node => node instanceof Element && node.matches(`.${BLOCK_BUTTON_CLASS}, [aria-hidden="true"], button:not([aria-haspopup="menu"])`)
+    acceptNode: node => node.parentElement instanceof HTMLButtonElement ||
+      (node instanceof Element && node.matches('[aria-hidden="true"], button:not([aria-haspopup="menu"])'))
       ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
   })
+  const candidates: HTMLButtonElement[] = []
   walker.currentNode = time
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (time.contains(node)) continue
     if (!(node instanceof Element)) {
-      if (node.textContent?.trim()) return null
+      if (node.textContent?.trim()) break
       continue
     }
-    if (node.matches('a, article, [role="article"], [role="link"], [role="group"], video, img, footer, p')) return null
-    if (!node.matches(MENU_TRIGGER)) continue
-    let branch = node
-    while (branch.parentElement && !branch.parentElement.contains(time)) branch = branch.parentElement
-    if (branch.querySelectorAll(MENU_TRIGGER).length > 1) return null
-    return node as HTMLButtonElement
+    if (node.matches('a, article, [role="article"], [role="link"], [role="group"], video, img, footer, p')) break
+    if (node instanceof HTMLButtonElement && node.matches(MENU_TRIGGER)) candidates.push(node)
   }
-  return null
+  if (candidates.length === 1) return candidates[0]
+  const more = candidates.filter(button => button.querySelector('use[href="#icon-more-dots-hor"]'))
+  return more.length === 1 ? more[0] : null
 }
 
 const createClickEvent = (): MouseEvent => new MouseEvent('click', {
@@ -122,7 +123,11 @@ const trackMenu = (caret: HTMLButtonElement, username: string) => {
   }
 }
 
-const blockTweetAuthor = async (article: HTMLElement, post: NonNullable<ReturnType<typeof readPost>>): Promise<boolean> => {
+const blockTweetAuthor = async (
+  article: HTMLElement,
+  post: NonNullable<ReturnType<typeof readPost>>,
+  account: string | undefined,
+): Promise<boolean> => {
   const caret = findTweetCaretButton(article, post.time)
   if (!caret || caret.disabled || !article.isConnected || caret.getAttribute('aria-expanded') === 'true') return false
 
@@ -131,7 +136,7 @@ const blockTweetAuthor = async (article: HTMLElement, post: NonNullable<ReturnTy
     const current = readPost(article)
     return article.isConnected && current?.key === post.key &&
       (!post.time || (current.time === post.time && findTweetCaretButton(article, current.time) === caret)) &&
-      getCurrentUsername()?.toLowerCase() !== username.toLowerCase()
+      getCurrentUsername()?.toLowerCase() === account
   }
 
   const findMenu = trackMenu(caret, username)
@@ -143,14 +148,13 @@ const blockTweetAuthor = async (article: HTMLElement, post: NonNullable<ReturnTy
     else if (menuItem) menuItem.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     return false
   }
-  const existing = new Set(document.querySelectorAll('button'))
-  const findConfirm = () => {
-    const button = findBlockConfirmButton(username)
-    return button && !existing.has(button) ? button : null
-  }
+  const confirmation = trackBlockConfirmation(username)
   menuItem.dispatchEvent(createClickEvent())
-  const confirmButton = findConfirm() ?? await waitForBlockAction(findConfirm)
-  if (!confirmButton || !stillTarget()) return false
+  const confirmButton = confirmation.find() ?? await waitForBlockAction(confirmation.find)
+  if (!confirmButton || !stillTarget() || confirmation.find() !== confirmButton) {
+    confirmation.cancel()
+    return false
+  }
   return pressBlockConfirmButton(confirmButton, username)
 }
 
@@ -214,7 +218,8 @@ const handleBlockButtonClick = async (
   if (pendingAuthors.has(author)) return
   const action = { key: post.key, button }
   blockActions.set(article, action)
-  if (getCurrentUsername()?.toLowerCase() === author) {
+  const account = getCurrentUsername()?.toLowerCase()
+  if (account === author) {
     return showFailure(button, '自分自身はブロックできません')
   }
 
@@ -222,7 +227,7 @@ const handleBlockButtonClick = async (
   let success = false
   try {
     setButtonState(button, 'processing')
-    success = await blockTweetAuthor(article, post)
+    success = await blockTweetAuthor(article, post, account)
   } catch (error) {
     console.error('ブロックボタン処理エラー:', error)
   } finally {
@@ -291,16 +296,22 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
   return local ? null : button
 }
 
+const LOADER_SELECTOR = '[role="progressbar"], [aria-busy="true"]'
+const LIST_SELECTOR = '[role="feed"], [role="list"], ul, ol, main, [role="main"]'
 let warned = false
 const missingButtons = (root: HTMLElement) => {
-  if (warned || !root.isConnected || root.matches('[aria-busy="true"]') ||
-    root.querySelector(`.${BLOCK_BUTTON_CLASS}, [aria-busy="true"], [role="progressbar"]`)) return false
+  if (warned || !root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return false
+  const loading = new Set(Array.from(root.querySelectorAll(LOADER_SELECTOR))
+    .filter(loader => !loader.closest('aside, nav, [role="complementary"]') && isPresented(loader))
+    .map(loader => loader.closest(LIST_SELECTOR) ?? root))
   const self = getCurrentUsername()?.toLowerCase()
   let count = 0
   for (const article of root.querySelectorAll<HTMLElement>(TWEET_SELECTOR)) {
     if (article.parentElement?.closest(TWEET_SELECTOR) || article.closest('[hidden], [aria-hidden="true"]')) continue
     const name = readPost(article)?.username ?? article.textContent.match(/@(\w{1,15})\b/)?.[1]
-    if (name && name.toLowerCase() !== self && ++count >= 2) return true
+    if (!name || name.toLowerCase() === self || article.closest('[aria-busy="true"]')) continue
+    if (loading.has(article.closest(LIST_SELECTOR) ?? root)) continue
+    if (++count >= 2) return true
   }
   return false
 }
@@ -328,7 +339,15 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
 
   const observer = new MutationObserver(mutations => {
     const articles = new Set<HTMLElement>()
-    for (const { target, addedNodes, removedNodes } of mutations) {
+    let checkLoading = false
+    for (const { target, addedNodes, removedNodes, attributeName } of mutations) {
+      if (attributeName === 'style' || attributeName === 'class' || attributeName === 'hidden') {
+        if (target instanceof Element && (target.matches(LOADER_SELECTOR) || target.querySelector(LOADER_SELECTOR))) {
+          checkLoading = true
+        }
+        continue
+      }
+      checkLoading = true
       if (!removedNodes.length && addedNodes.length === 1 &&
         addedNodes[0] instanceof Element && addedNodes[0].classList.contains(BLOCK_BUTTON_CLASS)) continue
       if (target instanceof HTMLElement) {
@@ -342,11 +361,13 @@ export const observeTweetArticles = (root: HTMLElement = document.body): Mutatio
       }
     }
     articles.forEach(insertBlockButton)
-    checkDisplay()
+    if (checkLoading) checkDisplay()
   })
 
   observer.observe(root, {
-    childList: true, subtree: true, attributeFilter: ['href', 'data-testid', 'aria-haspopup', 'role', 'aria-busy'],
+    childList: true,
+    subtree: true,
+    attributeFilter: ['href', 'data-testid', 'aria-haspopup', 'role', 'aria-busy', 'hidden', 'aria-hidden', 'style', 'class'],
   })
   return observer
 }

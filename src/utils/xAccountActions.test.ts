@@ -189,6 +189,20 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')).toBeNull()
   })
 
+  it.each(['hidden', 'aria-hidden="true"', 'style="display:none"', 'style="visibility:hidden"', 'style="opacity:0"'])(
+    '非表示の部分にしか名前がなければ押さない %s', attribute => {
+      document.body.innerHTML = `<div role="dialog"><h2>ブロックしますか？</h2>
+        <div ${attribute}><span>@taro_demo</span></div><button>ブロック</button></div>`
+      expect(findBlockConfirmButton('taro_demo')).toBeNull()
+    },
+  )
+
+  it('読み上げ用の説明が別人を指したら押さない', () => {
+    document.body.innerHTML = `<p id="description">@hanako_demo</p>
+      <div role="dialog" aria-describedby="description">Block @taro_demo?<button>Block</button></div>`
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+  })
+
   it('確認画面の読み上げ名だけに別人が書かれていても押さない', () => {
     document.body.innerHTML = '<div role="dialog" aria-label="Block @bob?"><button>Block</button></div>'
     expect(findBlockConfirmButton('alice')).toBeNull()

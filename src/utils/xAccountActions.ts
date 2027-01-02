@@ -1,6 +1,6 @@
 // Xのアカウントブロック機能で使うDOM操作ユーティリティ
 import { waitForCondition } from './waitForCondition'
-import { createFailureCheck, ERROR_GRACE_MS, isAvailable } from './xNotices'
+import { createFailureCheck, ERROR_GRACE_MS, isAvailable, isPresented } from './xNotices'
 
 // ユーザー名として扱わない予約パス
 export const RESERVED_PROFILE_PATHS = [
@@ -98,20 +98,51 @@ export const findBlockMenuItem = (username: string, root: ParentNode = document)
 
 // textContent だけでは、見出し末尾のユーザー名に隣のボタンの「Block」が連結される。
 const confirmationText = (node: Node): string => {
-  if (node instanceof HTMLButtonElement) return ` ${node.textContent} `
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
-  return Array.from(node.childNodes, confirmationText).join('')
+  if (node instanceof Element && !isPresented(node)) return ''
+  const text = Array.from(node.childNodes, confirmationText).join('')
+  return node instanceof HTMLButtonElement ? ` ${text} ` : text
 }
 
 const matchesSheetTarget = (sheet: Element, target: string, requireName = false): boolean => {
   const body = confirmationText(sheet).toLowerCase()
   const parts = [body, sheet.getAttribute('aria-label')?.toLowerCase() ?? '']
-  for (const id of sheet.getAttribute('aria-labelledby')?.trim().split(/\s+/) ?? []) {
+  const references = [sheet.getAttribute('aria-labelledby'), sheet.getAttribute('aria-describedby')]
+  for (const id of references.join(' ').match(/\S+/g) ?? []) {
     const heading = document.getElementById(id)
     if (heading) parts.push(confirmationText(heading).toLowerCase())
     else if (!matchesTarget(body, target, false)) return false
   }
   return matchesTarget(parts.join(' '), target, !requireName)
+}
+
+export const trackBlockConfirmation = (username: string) => {
+  const previous = new Set(document.querySelectorAll(`button, ${DIALOG_SELECTOR}`))
+  const opened = new Set<Element>()
+  const currentSheet = () => {
+    for (const sheet of document.querySelectorAll(DIALOG_SELECTOR)) {
+      if (!previous.has(sheet)) opened.add(sheet)
+    }
+    return opened.size === 1 ? [...opened][0] : null
+  }
+  const find = () => {
+    const sheet = currentSheet()
+    const button = findBlockConfirmButton(username)
+    if (!button || previous.has(button) || opened.size > 1 || button.closest(DIALOG_SELECTOR) !== sheet) return null
+    return button
+  }
+  const cancel = () => {
+    const sheet = currentSheet()
+    if (!sheet?.isConnected) return
+    const buttons = Array.from(sheet.querySelectorAll('button')).filter(button =>
+      !previous.has(button) && button.closest(DIALOG_SELECTOR) === sheet && isAvailable(button))
+    const cancelButton = buttons.find(button => /^(cancel|キャンセル)$/i.test(button.textContent.trim()))
+    const block = buttons.find(button => /^(block|ブロック)$/i.test(button.textContent.trim()))
+    if (buttons.length === 2 && block && cancelButton) {
+      cancelButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    }
+  }
+  return { find, cancel }
 }
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {

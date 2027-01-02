@@ -671,6 +671,61 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ action: 'notifyFailure' }))
   })
 
+  it.each(['メニュー', '確認'])('%sの直前にログイン先が変わったら中断する', async stage => {
+    const notify = stubSendMessage()
+    const article = buildTweetArticle('taro_demo')
+    document.body.innerHTML = '<nav><a href="/self_demo"></a></nav><button aria-haspopup="menu">@self_demo</button>'
+    document.body.append(article)
+    const switchAccount = () => {
+      document.querySelector('nav a')!.setAttribute('href', '/other_demo')
+      document.querySelector('[aria-haspopup]')!.textContent = '@other_demo'
+    }
+    const choose = vi.fn()
+    const confirm = vi.fn()
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
+      const action = appendGlobalMenuAndConfirm('taro_demo')
+      action.menuItem.addEventListener('click', choose)
+      action.confirmButton.addEventListener('click', confirm)
+      if (stage === 'メニュー') switchAccount()
+      else action.menuItem.addEventListener('click', switchAccount)
+    })
+    await clickAndWaitForFailure(insertBlockButton(article)!)
+    expect(choose).toHaveBeenCalledTimes(stage === 'メニュー' ? 0 : 1)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledOnce()
+  })
+
+  it.each([1, 2])('新しい確認が%d件なら一意に特定できた画面だけをキャンセルする', async count => {
+    const notify = stubSendMessage()
+    const article = buildTweetArticle('taro_demo')
+    const cancel = vi.fn()
+    const confirm = vi.fn()
+    const open = () => {
+      const dialog = document.createElement('div')
+      dialog.role = 'alertdialog'
+      dialog.innerHTML = 'Block @hanako_demo?<button>Cancel</button><button>Block</button>'
+      dialog.querySelector('button')!.onclick = () => {
+        cancel()
+        dialog.remove()
+      }
+      dialog.lastElementChild!.addEventListener('click', confirm)
+      document.body.append(dialog)
+      return dialog
+    }
+    const previous = open()
+    document.body.append(article)
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
+      appendMenuItem('taro_demo').onclick = () => {
+        for (let i = 0; i < count; i++) open()
+      }
+    })
+    await clickAndWaitForFailure(insertBlockButton(article)!)
+    expect(previous.isConnected).toBe(true)
+    expect(cancel).toHaveBeenCalledTimes(count === 1 ? 1 : 0)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(notify).toHaveBeenCalledOnce()
+  })
+
   it('別ユーザー向けのメニュー項目は操作しない', async () => {
     const sendMessage = stubSendMessage()
 
@@ -1042,6 +1097,19 @@ describe('投稿のリンクとメニューの位置', () => {
     expect(insertBlockButton(frame)).toBeNull()
   })
 
+  it('別の枠にあるGrokを飛ばし、「…」を区別できなければ表示しない', () => {
+    const frame = post(`<div><button aria-haspopup="menu">Grok</button></div>
+      <div><button aria-haspopup="menu"><svg><use href="#icon-more-dots-hor"></use></svg></button></div>本文`)
+    document.body.append(frame)
+    const more = frame.querySelector('svg')!.parentElement!
+    const button = insertBlockButton(frame)
+    expect(button).not.toBeNull()
+    expect(more.previousElementSibling).toBe(button)
+    frame.querySelector('use')!.removeAttribute('href')
+    insertBlockButton(frame)
+    expect(frame.querySelector('.block-button')).toBeNull()
+  })
+
   it('既に開いていた同じ相手の項目には触れない', async () => {
     const notify = stubSendMessage()
     const frame = buildTweetArticle('taro_demo')
@@ -1071,6 +1139,27 @@ describe('投稿のリンクとメニューの位置', () => {
     } finally {
       observer.disconnect()
       document.body.removeAttribute('aria-busy')
+    }
+  })
+
+  it('一覧内の進捗が消えたらサイドバーに進捗が残っていても一度だけ知らせる', async () => {
+    vi.useFakeTimers()
+    const notify = stubSendMessage()
+    document.body.innerHTML = `<aside><div role="progressbar"></div></aside>
+      <main><div role="progressbar"></div><div hidden role="progressbar"></div></main>`
+    document.querySelector('main')!.append(post('本文'), post('本文'))
+    const observer = observeTweetArticles()
+    try {
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(notify).not.toHaveBeenCalled()
+      document.querySelector<HTMLElement>('main div')!.style.display = 'none'
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(notify).toHaveBeenCalledOnce()
+      document.querySelector('main')!.append(post('本文'))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(notify).toHaveBeenCalledOnce()
+    } finally {
+      observer.disconnect()
     }
   })
 })

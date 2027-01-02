@@ -181,7 +181,7 @@ for (const layout of ['form', 'slow'] as const) {
 const events = (page: Page) => page.evaluate(() => JSON.parse(localStorage.events))
 const blocks = (page: Page) => page.getByRole('button', { name: 'ブロック', exact: true }).and(page.locator('li button'))
 
-for (const variant of ['normal', 'english', ...markers, 'all', 'wrap', 'unwrap'] as const) {
+for (const variant of ['normal', 'english', 'grok', ...markers, 'all', 'wrap', 'unwrap'] as const) {
   test(`新画面 ${variant} / 引用元・動画・反応・投稿欄・自分を除き、投稿者だけをブロックする`, async ({ context, page }) => {
     await mockNewX(context, variant)
     await page.goto('https://x.com/home')
@@ -236,7 +236,9 @@ for (const mode of ['wrong-menu', 'wrong-dialog', 'replace', 'reject'] as const)
     await expect(page.getByRole('menu')).toHaveCount(0)
     const clicks = ['open @taro_demo']
     if (mode !== 'wrong-menu') clicks.push('item @taro_demo')
+    if (mode === 'wrong-dialog' || mode === 'replace') clicks.push('cancel')
     if (mode === 'reject') clicks.push('confirm @taro_demo')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
     expect(await events(page)).toEqual(clicks)
     await expect(blocks(page).first()).toBeEnabled()
   })
