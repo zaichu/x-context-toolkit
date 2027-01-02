@@ -1,21 +1,20 @@
+import { extractUsernameFromProfileUrl } from '../utils/xAccountActions'
 import { postsWithoutButtons } from './blockButton'
 
 const languages = ('ar bg bn ca cs da de el en en-GB en-US es eu fa fi fil fr gl gu he hi hr hu id it ja ja-JP ' +
   'kn ko mr ms nb nl no pl pt pt-BR pt-PT ro ru sk sr sv ta th tr uk ur vi zh zh-CN zh-Hans zh-Hant zh-TW').split(' ')
 const tags = new Set(('a article aside button div figure footer form h1 h2 h3 header img input label li main nav ' +
   'ol p path picture section small span strong svg textarea time ul use video').split(' '))
+const markers = ['role', 'data-testid', 'data-slot', 'data-icon']
 const tokens = new Map([
-  ['role', 'article button dialog feed group heading img link list listitem menu menuitem navigation none presentation region status tab'],
   ['aria-haspopup', 'true false menu listbox tree grid dialog'],
   ['aria-expanded', 'true false'],
   ['type', 'button submit reset text search checkbox radio hidden password email'],
-  ['data-testid', 'tweet tweetText Tweet-User-Avatar User-Name caret reply retweet like bookmark share AppTabBar_Profile_Link'],
-  ['data-slot', 'embedded-tweet-frame xds-input xds-menu-trigger xds-menu-content xds-menu-item'],
 ].map(([key, values]) => [key, new Set(values.split(' '))] as const))
 const references = ['id', 'for', 'aria-labelledby', 'aria-describedby', 'aria-controls', 'aria-owns', 'aria-activedescendant']
 const namesOnly = ['class', 'aria-label', 'aria-hidden',
-  'hidden', 'disabled', 'tabindex', 'alt', 'src', 'name', 'value', 'data-icon', 'data-app-frame-nav']
-const attributes = [...tokens.keys(), ...references, 'href', 'data-href', ...namesOnly]
+  'hidden', 'disabled', 'tabindex', 'alt', 'src', 'name', 'value', 'data-app-frame-nav']
+const attributes = [...markers, ...tokens.keys(), ...references, 'href', 'data-href', ...namesOnly]
 
 function linkShape(href: string) {
   if (/^(?:https:\/\/(?:x|twitter)\.com)?\/\w+\/status\/\d+(?:[/?#]|$)/i.test(href)) return '/<名前>/status/<番号>'
@@ -28,6 +27,20 @@ export function screenStructure() {
   const posts = postsWithoutButtons(document.body, 3)
   if (!posts.length) return null
 
+  const names = new Set<string>()
+  for (const link of document.querySelectorAll('a[href], [data-href]')) {
+    for (const key of ['href', 'data-href']) {
+      const href = link.getAttribute(key)
+      const name = href && extractUsernameFromProfileUrl(href)
+      if (name) names.add(name.toLowerCase())
+    }
+  }
+  const safeMarker = (value: string) => {
+    if (!/^[a-zA-Z_-]{1,40}$/.test(value)) return false
+    const lower = value.toLowerCase()
+    for (const name of names) if (lower.includes(name)) return false
+    return true
+  }
   const ids = new Map<string, string>()
   const symbol = (id: string) => {
     if (!ids.has(id)) ids.set(id, '#' + (ids.size + 1))
@@ -37,9 +50,13 @@ export function screenStructure() {
     if (namesOnly.includes(key)) return key
     const raw = node.getAttribute(key)
     if (!raw) return key
-    if (tokens.get(key)?.has(raw)) return key + '=' + raw
+    if (tokens.get(key)?.has(raw) || (markers.includes(key) && safeMarker(raw))) return key + '=' + raw
     if (references.includes(key)) return key + '=' + raw.trim().split(/\s+/, 12).map(symbol).join(' ')
-    if (key === 'href' && raw.startsWith('#') && raw.length > 1) return 'href=' + symbol(raw.slice(1))
+    if (key === 'href' && raw.startsWith('#') && raw.length > 1) {
+      const id = raw.slice(1)
+      const marker = node.localName === 'use' && safeMarker(id) ? ' (#' + id + ')' : ''
+      return 'href=' + symbol(id) + marker
+    }
     if (key === 'href' || key === 'data-href') return key + '=' + linkShape(raw)
     return key
   }

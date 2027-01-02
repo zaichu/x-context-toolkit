@@ -5,7 +5,7 @@ const post = `<article role="article" aria-labelledby="secret-name secret-time" 
   <a id="secret-name" href="/secret_user">@secret_user</a>
   <a id="secret-time" href="/secret_user/status/87654321">secret-time</a>
   <input class="secret-class" value="secret-value" aria-label="secret-label" data-secret="secret-attr">
-  <secret-tag data-testid="UserAvatar-Container-secret_user" data-slot="secret-slot" role="secret-role"></secret-tag>
+  <secret-tag data-testid="UserAvatar-Container-secret_user" data-slot="secret-slot1" role="secret role"></secret-tag>
 </article>`
 
 beforeEach(() => {
@@ -28,6 +28,7 @@ it.each([['en-US', 'en-US'], ['zh-tw', 'zh-TW'], ['Zzz-Qqq', 'ja'], ['xyz', 'ja'
 )
 
 it('同一文書内のSVG参照先を切り替えると対応する匿名記号も変わる', () => {
+  document.body.insertAdjacentHTML('beforeend', '<a href="/secret"></a>')
   document.body.insertAdjacentHTML('afterbegin', `<nav><svg>
     <path id="secret-first"/><path id="secret-second"/><use href="#secret-second"/>
   </svg><a href="https://example.invalid/#secret-first"></a></nav>`)
@@ -40,6 +41,28 @@ it('同一文書内のSVG参照先を切り替えると対応する匿名記号�
   const after = screenStructure()!
   expect(after).toContain('use href=#1')
   expect(before + after).not.toMatch(/secret|example\.invalid/)
+})
+
+it('新しい目印を残し、コピー範囲外のプロフィール名でも大文字小文字を問わず除く', () => {
+  document.body.insertAdjacentHTML('beforeend', `<a href="https://x.com/Demo_Name?ref=nav"></a>
+    <nav><div role="next-role" data-testid="next-Test" data-slot="new_slot" data-icon="more-new">
+      <svg><use href="#next-icon"/><use href="#icon-demo_NAME"/></svg>
+    </div><div role="DEMO_name-role" data-testid="UserAvatar-Container-demo_name"
+      data-slot="slot-Demo_Name" data-icon="Demo_Name"></div></nav>`)
+  const text = screenStructure()!
+  for (const token of ['role=next-role', 'data-testid=next-Test', 'data-slot=new_slot', 'data-icon=more-new', '#next-icon']) {
+    expect(text).toContain(token)
+  }
+  expect(text).not.toMatch(/demo_name/i)
+})
+
+it('目印は英字・ハイフン・下線の40字までに限る', () => {
+  const limit = 'm'.repeat(40)
+  document.body.insertAdjacentHTML('afterbegin', `<nav data-slot="${limit}" data-testid="${limit}x"
+    data-icon="icon123" role="other.role"><svg><use href="#icon456"/></svg></nav>`)
+  const text = screenStructure()!
+  expect(text).toContain('data-slot=' + limit)
+  expect(text).not.toMatch(/m{40}x|icon123|other\.role|icon456/)
 })
 
 it('参照先とリンクの型を残し、未許可の属性名や識別子を含めない', () => {
