@@ -5,6 +5,7 @@ import {
   findBlockMenuItem,
   findBlockConfirmButton,
   pressBlockConfirmButton,
+  trackBlockConfirmation,
 } from './xAccountActions'
 
 describe('extractUsernameFromProfileUrl', () => {
@@ -69,9 +70,9 @@ describe('findBlockMenuItem', () => {
     expect(item?.textContent).toBe('Block @testuser')
   })
 
-  it('識別子と操作が合うメニュー項目は対象名がなくても選ぶ', () => {
+  it('メニュー項目に対象名がなければ識別子が合っても選ばない', () => {
     document.body.innerHTML = '<div role="menuitem" data-testid="block">ブロック</div>'
-    expect(findBlockMenuItem('testuser')).toBe(document.body.firstElementChild)
+    expect(findBlockMenuItem('testuser')).toBeNull()
   })
 
   it('data-testid付きでも解除ラベルの項目は返さない', () => {
@@ -184,9 +185,58 @@ describe('findBlockConfirmButton', () => {
     document.body.innerHTML = ''
   })
 
-  it('識別子と操作が合う確認ボタンは対象名がなくても選ぶ', () => {
+  it('対象名のない確認は識別子が合っても選ばない', () => {
     document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block</button>'
-    expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
+    expect(findBlockConfirmButton('alice')).toBeNull()
+  })
+
+  it.each(['hidden', 'aria-hidden="true"', 'style="display:none"', 'style="visibility:hidden"', 'style="opacity:0"'])(
+    '非表示の部分にしか名前がなければ押さない %s', attribute => {
+      document.body.innerHTML = `<div role="dialog"><h2>ブロックしますか？</h2>
+        <div ${attribute}><span>@taro_demo</span></div><button>ブロック</button></div>`
+      expect(findBlockConfirmButton('taro_demo')).toBeNull()
+    },
+  )
+
+  it.each(['aria-labelledby', 'aria-describedby'])('非表示の%s参照先に別人がいれば確定しない', attribute => {
+    document.body.innerHTML = `<div role="dialog" ${attribute}="detail">
+      <h2>Block @taro_demo?</h2><p hidden id="detail"><span>@hanako_demo</span></p><button>Block</button>
+    </div>`
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+    document.getElementById('detail')!.textContent = '@taro_demo'
+    expect(findBlockConfirmButton('taro_demo')).toBe(document.querySelector('button'))
+    document.querySelector('h2')!.textContent = 'Block?'
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+  })
+
+  it.each(['aria-labelledby', 'aria-describedby'])('表示中の%s参照先では非表示の子孫を除いて照合する', attribute => {
+    document.body.innerHTML = `<div role="dialog" ${attribute}="title">
+      <h2 id="title">Block @taro_demo?<span hidden><b> @hanako_demo</b></span></h2><button>Block</button>
+    </div>`
+    expect(findBlockConfirmButton('taro_demo')).toBe(document.querySelector('button'))
+    const extra = document.querySelector('span')!
+    extra.hidden = false
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+    extra.style.opacity = '0'
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+  })
+
+  it.each(['aria-labelledby', 'aria-describedby'])('読み上げから外れても%sの別人の名前が見えれば確定しない', attribute => {
+    const confirmation = trackBlockConfirmation('taro_demo', () => {
+      document.body.innerHTML = `<div role="dialog" ${attribute}="title">
+        <h2 id="title">Block @taro_demo?<span aria-hidden="true"> @hanako_demo</span></h2>
+        <button>Cancel</button><button>Block</button>
+      </div>`
+    })
+    expect(confirmation.find()).toBeNull()
+    document.querySelector('span')!.hidden = true
+    expect(confirmation.find()).toBe(document.querySelector('button:last-child'))
+  })
+
+  it('読み上げ用の説明が別人を指したら押さない', () => {
+    document.body.innerHTML = `<p id="description">@hanako_demo</p>
+      <div role="dialog" aria-describedby="description">Block @taro_demo?<button>Block</button></div>`
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
   })
 
   it('確認画面の読み上げ名だけに別人が書かれていても押さない', () => {
@@ -274,44 +324,12 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')).toBe(document.querySelector('button'))
   })
 
-  const layers = (role: string, title = '', label = '') => `
-    <div id="layers" role="${role}">
-      <h2>${title}</h2>
-      <div></div>
-      <div><div><div><div><div><div>
-        <div></div>
-        <div>
-          <div></div>
-          <div>
-            <div></div>
-            <div><button id="xpath-confirm">${label}</button><button>cancel</button></div>
-          </div>
-        </div>
-      </div></div></div></div></div></div>
-    </div>
-  `
-
-  it('ダイアログのない#layers配下のボタンは位置だけで選ばない', () => {
-    document.body.innerHTML = layers('presentation', 'Block @alice?')
-
-    expect(findBlockConfirmButton('alice')).toBeNull()
-  })
-
-  it('ダイアログがない場合はnullを返す', () => {
-    document.body.innerHTML = ''
-    expect(findBlockConfirmButton('alice')).toBeNull()
-  })
-
-  it.each([true, false])('識別子付きボタンが有効=%sのとき、識別子・文言・XPathの順に選ぶ', enabled => {
+  it('識別子の有無が異なる確認が重なってもどちらも選ばない', () => {
     document.body.innerHTML = `
-      ${layers('dialog', 'Block @alice?')}
-      <div role="alertdialog">Block @alice?
-        <button id="text-confirm">Block</button>
-      </div>
-      <button id="testid-confirm" data-testid="confirmationSheetConfirm">Block @alice</button>
+      <div role="alertdialog">Block @taro_demo?<button>Block</button></div>
+      <button data-testid="confirmationSheetConfirm">Block @taro_demo</button>
     `
-    document.querySelector<HTMLButtonElement>('#testid-confirm')!.disabled = !enabled
-    expect(findBlockConfirmButton('alice')?.id).toBe(enabled ? 'testid-confirm' : 'text-confirm')
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
   })
 
   it('解除ラベルのボタンは選ばず通常のブロックボタンを選ぶ', () => {
@@ -324,43 +342,9 @@ describe('findBlockConfirmButton', () => {
     expect(findBlockConfirmButton('alice')?.id).toBe('text-confirm')
   })
 
-  it.each([
-    ['', ''],
-    ['Block?', ''],
-    ['Delete @alice?', ''],
-    ['Cancel block @alice?', ''],
-    ['Block? Delete @alice?', ''],
-    ['Unblock @alice?', ''],
-    ['Block @alice2?', ''],
-    ['Block @alice?', 'Cancel'],
-  ])('XPathでブロック操作と対象を確かめられない候補は選ばない %s %s', (title, label) => {
-    document.body.innerHTML = layers('dialog', title, label)
-    expect(findBlockConfirmButton('alice')).toBeNull()
-  })
-
-  it('対象とブロック操作を確認できる場合のみXPathを使い警告を出す', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      document.body.innerHTML = layers('alertdialog', 'Block @Alice?')
-      expect(findBlockConfirmButton('alice')?.id).toBe('xpath-confirm')
-      expect(warn).toHaveBeenCalledOnce()
-      document.body.insertAdjacentHTML('beforeend', '<h2 id="title">Block @bob?</h2>')
-      document.getElementById('layers')!.setAttribute('aria-labelledby', 'title')
-      expect(findBlockConfirmButton('alice')).toBeNull()
-    } finally {
-      warn.mockRestore()
-    }
-  })
-
-  it('testidで見つけたときは警告を出さない', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      document.body.innerHTML = '<button data-testid="confirmationSheetConfirm">Block @alice</button>'
-      expect(findBlockConfirmButton('alice')).not.toBeNull()
-      expect(warn).not.toHaveBeenCalled()
-    } finally {
-      warn.mockRestore()
-    }
+  it('見出しが合っても操作名のないボタンは押さない', () => {
+    document.body.innerHTML = '<div role="dialog">Block @taro_demo?<button></button></div>'
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
   })
 })
 
@@ -427,9 +411,9 @@ describe('pressBlockConfirmButton', () => {
     '<div data-testid="toast">更新されました</div>',
     '<div role="status">Changes recorded</div>',
     '<div role="alert">お知らせがあります</div>',
-  ])('対象名のない確認画面が閉じて350ms失敗がなければ完了する %s', async (notice) => {
+  ])('確認画面が閉じて350ms失敗がなければ完了する %s', async (notice) => {
     vi.useFakeTimers()
-    document.body.innerHTML = '<div role="alert">古いエラー</div><div role="dialog"><button>Block</button></div>'
+    document.body.innerHTML = '<div role="alert">古いエラー</div><div role="dialog">Block @alice?<button>Block</button></div>'
     const button = document.querySelector('button')!
     button.onclick = () => {
       setTimeout(() => {
@@ -447,6 +431,7 @@ describe('pressBlockConfirmButton', () => {
   })
 
   it.each([
+    ['data-sonner-toast', '通信に失敗しました'],
     ['role="alert"', '通信に失敗しました'],
     ['role="status"', 'ブロックできませんでした'],
     ['data-testid="toast"', 'もう一度お試しください'],
@@ -509,7 +494,7 @@ describe('pressBlockConfirmButton', () => {
 
   it('対象名のない送信中の確認画面に置き換わっても完了にしない', async () => {
     vi.useFakeTimers()
-    document.body.innerHTML = '<div role="dialog"><button>Block</button></div>'
+    document.body.innerHTML = '<div role="dialog">Block @alice?<button>Block</button></div>'
     const button = findBlockConfirmButton('alice')!
     button.onclick = () => {
       document.body.innerHTML = '<div role="dialog"><button data-testid="confirmationSheetConfirm" disabled></button></div>'

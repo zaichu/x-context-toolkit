@@ -1,7 +1,7 @@
 import type { BrowserContext } from '@playwright/test'
 import { addUrl, listUrl } from './extension.ts'
 
-type Layout = 'form' | 'separate' | 'missing-save' | 'renamed-save' | 'list-error' | 'slow' | 'reject' | 'deferred'
+type Layout = 'form' | 'separate' | 'missing-save' | 'renamed-save' | 'list-error' | 'slow' | 'reject' | 'deferred' | 'new' | 'new-error' | 'invalid'
 
 export async function mockX(context: BrowserContext, layout: Layout = 'form') {
   await context.route(/^https?:/, route => {
@@ -15,7 +15,11 @@ export async function mockX(context: BrowserContext, layout: Layout = 'form') {
 function settings(layout: Layout) {
   const input = '<input name="keyword">'
   const save = `<button type="button" data-testid="${layout === 'renamed-save' ? 'changed' : 'settingsDetailSave'}" disabled>保存</button>`
-  const controls = layout === 'missing-save' ? input
+  const modern = ['new', 'new-error', 'invalid'].includes(layout)
+  const controls = modern ? `<form aria-label="追加"><label for="x">キーワード</label>
+    <input name="keyword" id="x" data-slot="xds-input">
+    <button type="submit" disabled>${layout === 'new' ? 'Save' : '保存'}</button></form>`
+    : layout === 'missing-save' ? input
     : layout === 'separate' ? `<section>${input}</section><footer>${save}</footer>`
     : `<form>${input}${save}</form>`
 
@@ -33,8 +37,19 @@ function settings(layout: Layout) {
         const save = main.querySelector('button')
         if (!save) return
         input.oninput = () => save.disabled = !input.value
-        save.onclick = () => {
+        save.onclick = event => {
+          event.preventDefault()
           localStorage.attempts = Number(localStorage.attempts || 0) + 1
+          if ('${layout}' === 'invalid') {
+            input.setAttribute('aria-invalid', 'true')
+            return
+          }
+          if ('${layout}' === 'new-error') {
+            showList()
+            setTimeout(() => main.insertAdjacentHTML('beforeend',
+              '<section aria-live="polite"><div data-sonner-toast>保存できませんでした</div></section>'), 100)
+            return
+          }
           if ('${layout}' === 'list-error') {
             showList()
             main.insertAdjacentHTML('beforeend', '<div role="alert">保存できませんでした</div>')
@@ -47,8 +62,8 @@ function settings(layout: Layout) {
 
       function showList() {
         history.pushState(null, '', '/settings/muted_keywords')
-        main.innerHTML = '<a href="/settings/add_muted_keyword">追加</a>'
-        main.querySelector('a').onclick = event => {
+        main.innerHTML = ${modern} ? '<button>追加</button>' : '<a href="/settings/add_muted_keyword">追加</a>'
+        main.firstElementChild.onclick = event => {
           event.preventDefault()
           showForm()
         }

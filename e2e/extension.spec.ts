@@ -1,5 +1,6 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { addUrl, launchExtension, listUrl, openPopup, submitKeyword } from './extension.ts'
+import { markers, mockNewX } from './new-x.ts'
 import { mockX } from './mock-x.ts'
 
 const test = base.extend({
@@ -174,5 +175,104 @@ for (const layout of ['form', 'slow'] as const) {
     await posts.filter({ hasText: '@bob' }).getByRole('button', { name: 'ブロック' }).click()
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.blocked || '[]'))).toEqual(['bob'])
     await expect(page.getByTestId('block')).toHaveCount(0)
+  })
+}
+
+const events = (page: Page) => page.evaluate(() => JSON.parse(localStorage.events))
+const blocks = (page: Page) => page.getByRole('button', { name: 'ブロック', exact: true }).and(page.locator('li button'))
+
+for (const variant of ['normal', 'english', 'grok', ...markers, 'all', 'wrap', 'unwrap'] as const) {
+  test(`新画面 ${variant} / 引用元・動画・反応・投稿欄・自分を除き、投稿者だけをブロックする`, async ({ context, page }) => {
+    await mockNewX(context, variant)
+    await page.goto('https://x.com/home')
+    await expect(page.locator('.block-button')).toHaveCount(2)
+    const posts = page.locator('li')
+    await expect(posts.last().locator('.block-button')).toHaveCount(0)
+    for (const [i, author] of ['@taro_demo', '@hanako_demo'].entries()) {
+      const post = posts.nth(i)
+      await expect(post.locator('.block-button')).toHaveCount(1)
+      await expect(post.locator('.block-button + button[aria-haspopup="menu"]')).toHaveCount(1)
+      await blocks(page).nth(i).click()
+      await expect.poll(async () => (await events(page)).slice(i * 3)).toEqual([
+        'open ' + author, 'item ' + author, 'confirm ' + author,
+      ])
+    }
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(0)
+  })
+}
+
+test('メニューを開閉しても同じボタンを移動・再生成しない', async ({ context, page }) => {
+  await mockNewX(context)
+  await page.goto('https://x.com/home')
+  const block = blocks(page).first()
+  const removed = await block.evaluateHandle(button => {
+    const removals: Node[] = []
+    new MutationObserver(records => {
+      for (const record of records) if (Array.from(record.removedNodes).includes(button)) removals.push(button)
+    }).observe(button.parentElement!, { childList: true })
+    return removals
+  })
+  const more = page.getByRole('listitem').first().getByRole('button', { name: 'もっと見る' })
+  for (let i = 0; i < 3; i++) {
+    await more.click()
+    await expect(page.getByRole('menu')).toBeVisible()
+    await expect(page.locator('li').first().locator('.block-button')).toHaveCount(1)
+    await more.click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+  expect(await removed.jsonValue()).toEqual([])
+  await block.click()
+  await expect.poll(() => events(page)).toContain('confirm @taro_demo')
+})
+
+for (const mode of ['wrong-menu', 'wrong-dialog', 'replace', 'reject'] as const) {
+  test(`新画面 ${mode} / 取り違えや拒否時は失敗を通知する`, async ({ context, page }) => {
+    await mockNewX(context, mode)
+    await page.goto('https://x.com/home')
+    const popup = await openPopup(context)
+    await blocks(page).first().click()
+    await expect.poll(() => notificationCount(popup)).toBe(1)
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    const clicks = ['open @taro_demo']
+    if (mode !== 'wrong-menu') clicks.push('item @taro_demo')
+    if (mode === 'wrong-dialog' || mode === 'replace') clicks.push('cancel')
+    if (mode === 'reject') clicks.push('confirm @taro_demo')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    expect(await events(page)).toEqual(clicks)
+    await expect(blocks(page).first()).toBeEnabled()
+  })
+}
+
+test('投稿の手がかりが消えたら何も操作せずページ内で一度だけ知らせる', async ({ context, page }) => {
+  await mockNewX(context, 'broken')
+  await page.goto('https://x.com/home')
+  const popup = await openPopup(context)
+  await expect.poll(() => notificationCount(popup), { timeout: 8000 }).toBe(1)
+  await page.locator('ul').evaluate(list => list.append(list.firstElementChild!.cloneNode(true)))
+  await page.waitForTimeout(4500)
+  await expect(page.locator('.block-button')).toHaveCount(0)
+  expect(await notificationCount(popup)).toBe(1)
+  expect(await events(page)).toEqual([])
+})
+
+test('新画面の一覧に追加リンクがなければ一時タブのフォームで保存する', async ({ context, page }) => {
+  await mockX(context, 'new')
+  await page.goto(listUrl)
+  const popup = await openPopup(context)
+  const settings = await submitInBackground(popup, keyword)
+  await expect.poll(() => settings.isClosed(), { timeout: 10_000 }).toBe(true)
+  expect(await page.evaluate(value => JSON.parse(localStorage.words || '[]')[0] === value, keyword)).toBe(true)
+  expect(await notificationCount(popup)).toBe(0)
+})
+
+for (const mode of ['new-error', 'invalid'] as const) {
+  test(`新画面 ${mode} / 入力エラーと保存後の失敗通知を成功と扱わない`, async ({ context, page }) => {
+    await mockX(context, mode)
+    await page.goto(addUrl)
+    const popup = await openPopup(context)
+    await submitKeyword(popup, keyword)
+    await expect.poll(() => notificationCount(popup)).toBe(1)
+    expect(await page.evaluate(() => Number(localStorage.attempts))).toBe(1)
   })
 }
