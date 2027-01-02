@@ -7,6 +7,7 @@ import {
 } from '../utils/muteForm'
 import type { FillMuteKeywordResponse } from '../utils/xMuteKeywords'
 import { observeTweetArticles } from './blockButton'
+import { screenStructure } from './screenStructure'
 
 console.log('X Context Toolkit コンテンツスクリプトが読み込まれました')
 
@@ -104,6 +105,10 @@ const respondFillKeyword = async (
 
 // バックグラウンドスクリプトからのメッセージを受信
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
+  if (request.action === 'screenStructure') {
+    sendResponse(screenStructure())
+    return
+  }
   const action = FILL_ACTIONS[request.action as keyof typeof FILL_ACTIONS]
   if (!action || !request.keyword) {
     sendResponse({ success: false })
