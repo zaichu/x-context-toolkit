@@ -1,5 +1,7 @@
 import { postsWithoutButtons } from './blockButton'
 
+const languages = ('ar bg bn ca cs da de el en en-GB en-US es eu fa fi fil fr gl gu he hi hr hu id it ja ja-JP ' +
+  'kn ko mr ms nb nl no pl pt pt-BR pt-PT ro ru sk sr sv ta th tr uk ur vi zh zh-CN zh-Hans zh-Hant zh-TW').split(' ')
 const tags = new Set(('a article aside button div figure footer form h1 h2 h3 header img input label li main nav ' +
   'ol p path picture section small span strong svg textarea time ul use video').split(' '))
 const tokens = new Map([
@@ -37,11 +39,12 @@ export function screenStructure() {
     if (!raw) return key
     if (tokens.get(key)?.has(raw)) return key + '=' + raw
     if (references.includes(key)) return key + '=' + raw.trim().split(/\s+/, 12).map(symbol).join(' ')
+    if (key === 'href' && raw.startsWith('#') && raw.length > 1) return 'href=' + symbol(raw.slice(1))
     if (key === 'href' || key === 'data-href') return key + '=' + linkShape(raw)
     return key
   }
-  const lang = document.documentElement.lang
-  const language = /^[a-z]{2,3}(-[a-z]{2,4})?$/i.test(lang) ? lang : chrome.i18n.getUILanguage()
+  const lang = document.documentElement.lang.toLowerCase()
+  const language = languages.find(code => code.toLowerCase() === lang) ?? chrome.i18n.getUILanguage()
   let text = `v${chrome.runtime.getManifest().version} lang=${language}\n`
   const nav = document.querySelector('[data-app-frame-nav]') ??
     document.querySelector(':is(nav, [role="navigation"]):not(main *, article *, [role="article"] *)')

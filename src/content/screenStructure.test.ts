@@ -14,9 +14,32 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  document.documentElement.removeAttribute('lang')
   document.body.replaceChildren()
   history.replaceState(null, '', '/')
   vi.unstubAllGlobals()
+})
+
+it.each([['en-US', 'en-US'], ['zh-tw', 'zh-TW'], ['Zzz-Qqq', 'ja'], ['xyz', 'ja']])(
+  '表示言語 %s は既知のコードだけを残し、それ以外はブラウザーの言語を使う', (lang, expected) => {
+    document.documentElement.lang = lang
+    expect(screenStructure()).toContain(`lang=${expected}\n`)
+  },
+)
+
+it('同一文書内のSVG参照先を切り替えると対応する匿名記号も変わる', () => {
+  document.body.insertAdjacentHTML('afterbegin', `<nav><svg>
+    <path id="secret-first"/><path id="secret-second"/><use href="#secret-second"/>
+  </svg><a href="https://example.invalid/#secret-first"></a></nav>`)
+  const before = screenStructure()!
+  expect(before).toContain('path id=#1')
+  expect(before).toContain('path id=#2')
+  expect(before).toContain('use href=#2')
+  expect(before).toContain('a href=<リンク>')
+  document.querySelector('use')!.setAttribute('href', '#secret-first')
+  const after = screenStructure()!
+  expect(after).toContain('use href=#1')
+  expect(before + after).not.toMatch(/secret|example\.invalid/)
 })
 
 it('参照先とリンクの型を残し、未許可の属性名や識別子を含めない', () => {
