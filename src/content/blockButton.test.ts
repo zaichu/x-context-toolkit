@@ -1168,16 +1168,19 @@ describe('投稿のリンクとメニューの位置', () => {
     }
   })
 
-  it('一覧の直後に進捗が出ている間は知らせない', async () => {
-    vi.useFakeTimers()
-    const notify = stubSendMessage()
-    document.body.innerHTML = '<main><ul></ul><div role="progressbar"></div></main>'
-    const list = document.querySelector('ul')!
+  const appendPosts = (list: HTMLUListElement) => {
     for (let i = 0; i < 2; i++) {
       const row = document.createElement('li')
       row.append(post('本文'))
       list.append(row)
     }
+  }
+
+  it('一覧の直後に進捗が出ている間は知らせない', async () => {
+    vi.useFakeTimers()
+    const notify = stubSendMessage()
+    document.body.innerHTML = '<main><ul></ul><div role="progressbar"></div></main>'
+    appendPosts(document.querySelector('ul')!)
     const observer = observeTweetArticles()
     try {
       await vi.advanceTimersByTimeAsync(5000)
@@ -1187,20 +1190,25 @@ describe('投稿のリンクとメニューの位置', () => {
     }
   })
 
-  it('一覧内の進捗が消えたらサイドバーに進捗が残っていても一度だけ知らせる', async () => {
+  it('一覧の進捗が消えたら同じmain内の別パネルやサイドバーが読み込み中でも一度だけ知らせる', async () => {
     vi.useFakeTimers()
     const notify = stubSendMessage()
     document.body.innerHTML = `<aside><div role="progressbar"></div></aside>
-      <main><div role="progressbar"></div><div hidden role="progressbar"></div></main>`
-    document.querySelector('main')!.append(post('本文'), post('本文'))
+      <main>
+        <ul></ul>
+        <div role="progressbar"></div><div hidden role="progressbar"></div>
+        <section><div role="progressbar"></div></section>
+      </main>`
+    appendPosts(document.querySelector('ul')!)
     const observer = observeTweetArticles()
     try {
       await vi.advanceTimersByTimeAsync(5000)
       expect(notify).not.toHaveBeenCalled()
-      document.querySelector<HTMLElement>('main div')!.style.display = 'none'
+      document.querySelector<HTMLElement>('main > div')!.style.display = 'none'
+      document.querySelector('article')!.insertAdjacentHTML('beforeend', '<video></video><div role="progressbar"></div>')
       await vi.advanceTimersByTimeAsync(5000)
       expect(notify).toHaveBeenCalledOnce()
-      document.querySelector('main')!.append(post('本文'))
+      appendPosts(document.querySelector('ul')!)
       await vi.advanceTimersByTimeAsync(5000)
       expect(notify).toHaveBeenCalledOnce()
     } finally {

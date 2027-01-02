@@ -296,12 +296,12 @@ export const insertBlockButton = (article: HTMLElement): HTMLButtonElement | nul
 }
 
 const LOADER_SELECTOR = '[role="progressbar"], [aria-busy="true"]'
-const LIST_SELECTOR = '[role="feed"], [role="list"], ul, ol, main, [role="main"]'
+const LIST_SELECTOR = '[role="feed"], [role="list"], ul, ol, section, [role="region"], [role="tabpanel"], main, [role="main"]'
 let warned = false
 const missingButtons = (root: HTMLElement) => {
   if (warned || !root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return false
   const loading = Array.from(root.querySelectorAll(LOADER_SELECTOR))
-    .filter(loader => !loader.closest('aside, nav, [role="complementary"]') && isPresented(loader))
+    .filter(loader => !loader.closest(`aside, nav, [role="complementary"], ${TWEET_SELECTOR}`) && isPresented(loader))
     .map(loader => loader.closest(LIST_SELECTOR))
   const self = getCurrentUsername()?.toLowerCase()
   let count = 0

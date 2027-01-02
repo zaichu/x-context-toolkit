@@ -97,10 +97,10 @@ export const findBlockMenuItem = (username: string, root: ParentNode = document)
 }
 
 // textContent だけでは、見出し末尾のユーザー名に隣のボタンの「Block」が連結される。
-const confirmationText = (node: Node): string => {
+const confirmationText = (node: Node, mode: 'visible' | 'accessible' = 'visible'): string => {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? ''
-  if (node instanceof Element && !isPresented(node)) return ''
-  const text = Array.from(node.childNodes, confirmationText).join('')
+  if (node instanceof Element && !isPresented(node, mode)) return ''
+  const text = Array.from(node.childNodes, child => confirmationText(child, mode)).join('')
   return node instanceof HTMLButtonElement ? ` ${text} ` : text
 }
 
@@ -116,8 +116,9 @@ const matchesSheetTarget = (sheet: Element, target: string, requireName = false)
       continue
     }
     visible.push(confirmationText(reference).toLowerCase())
-    // 直接参照された非表示の説明も読み上げられるため、別人の名前があれば中止する。
-    accessible.push(reference.textContent, reference.getAttribute('aria-label') ?? '')
+    // 非表示の子孫まで読み上げるのは、直接の参照先自体が非表示のときだけ。
+    const description = isPresented(reference, 'accessible') ? confirmationText(reference, 'accessible') : reference.textContent
+    accessible.push(description, reference.getAttribute('aria-label') ?? '')
   }
   return matchesTarget(visible.join(' '), target, !requireName) &&
     matchesTarget(accessible.join(' ').toLowerCase(), target, true)

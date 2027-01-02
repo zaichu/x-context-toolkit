@@ -1,9 +1,11 @@
-export const isPresented = (item: Element): boolean => {
+export const isPresented = (item: Element, mode: 'visible' | 'accessible' = 'visible'): boolean => {
   if (item.closest('[hidden], [aria-hidden="true"]')) return false
-  if (item.checkVisibility) return item.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+  if (mode === 'visible' && item.checkVisibility) return item.checkVisibility({ visibilityProperty: true, opacityProperty: true })
   for (let node: Element | null = item; node; node = node.parentElement) {
     const style = getComputedStyle(node)
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false
+    if (style.display === 'none' || style.contentVisibility === 'hidden' ||
+      style.visibility === 'hidden' || style.visibility === 'collapse') return false
+    if (mode === 'visible' && style.opacity === '0') return false
   }
   return true
 }
