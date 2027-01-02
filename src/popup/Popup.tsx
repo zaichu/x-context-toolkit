@@ -1,8 +1,45 @@
 // ポップアップメインコンポーネント
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { enqueueMuteKeyword } from './enqueueMuteKeyword'
 
 type Status = 'idle' | 'submitting' | 'accepted' | 'error'
+
+function CopyStructure() {
+  const [structure, setStructure] = useState('')
+  const [result, setResult] = useState<'copied' | 'failed'>()
+
+  useEffect(() => {
+    void chrome.tabs.query({ active: true, currentWindow: true }).then(async ([tab]) => {
+      if (tab?.id === undefined) return
+      const text = await chrome.tabs.sendMessage(tab.id, { action: 'screenStructure' })
+      if (typeof text !== 'string' || !text) return
+      if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.bsTheme = 'dark'
+      setStructure(text)
+    }).catch(() => {})
+  }, [])
+
+  if (!structure) return null
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(structure)
+      setResult('copied')
+    } catch {
+      setResult('failed')
+    }
+  }
+  return (
+    <section className="border-top pt-3 mt-3">
+      <p className="mb-2">ブロックボタンを表示できません。</p>
+      <details className="small mb-3">
+        <summary>コピーする内容を確認</summary>
+        <pre className="bg-body-tertiary p-2 mt-2" style={{ maxHeight: 180, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{structure}</pre>
+      </details>
+      <button type="button" className="btn btn-primary" onClick={copy}>画面の情報をコピー</button>
+      {result === 'copied' && <div role="status" className="mt-2 text-success">コピーしました</div>}
+      {result === 'failed' && <div role="alert" className="mt-2 text-danger">コピーできませんでした</div>}
+    </section>
+  )
+}
 
 export const Popup: React.FC = () => {
   const [keyword, setKeyword] = useState('')
@@ -77,6 +114,7 @@ export const Popup: React.FC = () => {
           {errorMessage}
         </div>
       )}
+      <CopyStructure />
     </div>
   )
 }

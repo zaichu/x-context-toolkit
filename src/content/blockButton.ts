@@ -299,22 +299,25 @@ const LOADER_SELECTOR = '[role="progressbar"], [aria-busy="true"]'
 const loadingRegion = (node: Element) => node.closest('[role="feed"], [role="list"], ul, ol') ??
   node.closest('section, [role="region"], [role="tabpanel"], main, [role="main"]')
 let warned = false
-const missingButtons = (root: HTMLElement) => {
-  if (warned || !root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return false
+export const postsWithoutButtons = (root: HTMLElement, limit = 2) => {
+  if (!root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return []
   const loading = Array.from(root.querySelectorAll(LOADER_SELECTOR))
     .filter(loader => !loader.closest(`aside, nav, [role="complementary"], ${TWEET_SELECTOR}`) && isPresented(loader))
     .map(loadingRegion)
   const self = getCurrentUsername()?.toLowerCase()
-  let count = 0
+  const posts: HTMLElement[] = []
   for (const article of root.querySelectorAll<HTMLElement>(TWEET_SELECTOR)) {
     if (article.parentElement?.closest(TWEET_SELECTOR) || article.closest('[hidden], [aria-hidden="true"]')) continue
     const name = readPost(article)?.username ?? article.textContent.match(/@(\w{1,15})\b/)?.[1]
     if (!name || name.toLowerCase() === self || article.closest('[aria-busy="true"]')) continue
     if (loading.some(region => region ? region.contains(article) : !loadingRegion(article))) continue
-    if (++count >= 2) return true
+    posts.push(article)
+    if (posts.length === limit) break
   }
-  return false
+  return posts.length >= 2 ? posts : []
 }
+
+const missingButtons = (root: HTMLElement) => !warned && postsWithoutButtons(root).length > 0
 
 export const observeTweetArticles = (root: HTMLElement = document.body): MutationObserver => {
   let timer: number | undefined

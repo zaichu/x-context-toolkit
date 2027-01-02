@@ -244,6 +244,42 @@ for (const mode of ['wrong-menu', 'wrong-dialog', 'replace', 'reject'] as const)
   })
 }
 
+test('表示できないタブのプレビューと同じ構造だけをクリップボードへコピーする', async ({ context, page }) => {
+  const post = `<article data-testid="tweet" aria-labelledby="secret-id" class="secret-class">
+    <span id="secret-id">secret-name @secret_user</span>
+    <a href="https://x.com/secret_user/status/87654321?secret-query">secret-body ￥654321</a>
+    <img alt="secret-image" src="https://example.invalid/secret-image">
+    <input value="secret-input" aria-label="secret-label" data-secret="secret-attribute">
+    <button type="button" data-slot="xds-menu-trigger" aria-haspopup="menu" aria-expanded="false"></button>
+    ${'<div role="group"></div>'.repeat(400)}
+  </article>`
+  await context.route(/^https?:/, route => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<html lang="ja"><nav><a href="/secret_user">secret-nav</a></nav><main>${post.repeat(36)}</main></html>`,
+  }))
+  await page.goto('https://x.com/home')
+  const popup = await openPopup(context)
+  // テスト用ポップアップは別タブなので、X を選択したまま読み直す。
+  await page.bringToFront()
+  await popup.reload()
+  await popup.locator('summary').waitFor()
+  await popup.bringToFront()
+  await popup.locator('summary').click()
+  const preview = await popup.locator('pre').textContent()
+  await popup.getByRole('button', { name: '画面の情報をコピー' }).click()
+  await expect(popup.getByRole('status')).toBeVisible()
+  await context.grantPermissions(['clipboard-read'])
+  const text = await popup.evaluate(() => navigator.clipboard.readText())
+  expect(text).toBe(preview)
+  expect(text).not.toMatch(/secret|87654321|654321|https?:|example\.invalid/)
+  expect(text).toContain('lang=ja')
+  expect(text).toContain('nav\n  a href=/<名前>')
+  expect(text).toContain('href=/<名前>/status/<番号>')
+  expect(text).toContain('data-slot=xds-menu-trigger')
+  expect(text.match(/data-testid=tweet/g)).toHaveLength(3)
+  expect(text.length).toBeLessThanOrEqual(20_000)
+})
+
 test('投稿の手がかりが消えたら何も操作せずページ内で一度だけ知らせる', async ({ context, page }) => {
   await mockNewX(context, 'broken')
   await page.goto('https://x.com/home')
