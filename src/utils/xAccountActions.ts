@@ -89,13 +89,11 @@ const canPressBlock = (item: HTMLElement, target: string): boolean => {
   return item.dataset.testid !== 'unblock' && isBlockAction(item.textContent.toLowerCase(), target) && isAvailable(item)
 }
 
-export const findBlockMenuItem = (username: string): HTMLElement | null => {
+export const findBlockMenuItem = (username: string, root: ParentNode = document): HTMLElement | null => {
   const target = `@${username.toLowerCase()}`
-  for (const item of document.querySelectorAll<HTMLElement>('[data-testid="block"], [role="menuitem"]')) {
-    const text = item.textContent.toLowerCase()
-    if (matchesTarget(text, target, item.dataset.testid === 'block') && canPressBlock(item, target)) return item
-  }
-  return null
+  const matches = Array.from(root.querySelectorAll<HTMLElement>('[data-testid="block"], [role="menuitem"]'))
+    .filter(item => matchesTarget(item.textContent.toLowerCase(), target, false) && canPressBlock(item, target))
+  return matches.length === 1 ? matches[0] : null
 }
 
 // textContent だけでは、見出し末尾のユーザー名に隣のボタンの「Block」が連結される。
@@ -105,48 +103,23 @@ const confirmationText = (node: Node): string => {
   return Array.from(node.childNodes, confirmationText).join('')
 }
 
-const matchesSheetTarget = (sheet: Element, target: string, body = confirmationText(sheet).toLowerCase()): boolean => {
-  if (!matchesTarget(body, target, true)) return false
-  if (!matchesTarget(sheet.getAttribute('aria-label')?.toLowerCase() ?? '', target, true)) return false
-  const labelledBy = sheet.getAttribute('aria-labelledby')?.trim()
-  if (!labelledBy) return true
-  return labelledBy.split(/\s+/).every(id => {
+const matchesSheetTarget = (sheet: Element, target: string, requireName = false): boolean => {
+  const body = confirmationText(sheet).toLowerCase()
+  const parts = [body, sheet.getAttribute('aria-label')?.toLowerCase() ?? '']
+  for (const id of sheet.getAttribute('aria-labelledby')?.trim().split(/\s+/) ?? []) {
     const heading = document.getElementById(id)
-    if (!heading) return matchesTarget(body, target, false)
-    return matchesTarget(confirmationText(heading).toLowerCase(), target, true)
-  })
+    if (heading) parts.push(confirmationText(heading).toLowerCase())
+    else if (!matchesTarget(body, target, false)) return false
+  }
+  return matchesTarget(parts.join(' '), target, !requireName)
 }
-
-const isBlockConfirmButton = (button: HTMLButtonElement, target: string): boolean =>
-  canPressBlock(button, target) && matchesSheetTarget(button.closest(DIALOG_SELECTOR) ?? button, target)
 
 export const findBlockConfirmButton = (username: string): HTMLButtonElement | null => {
   const target = `@${username.toLowerCase()}`
-  for (const selector of ['button[data-testid="confirmationSheetConfirm"]', `:is(${DIALOG_SELECTOR}) button`]) {
-    const matches = Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
-      .filter(button => isBlockConfirmButton(button, target))
-    if (matches.length > 1) return null
-    if (matches.length === 1) return matches[0]
-  }
-
-  if (!document.querySelector(DIALOG_SELECTOR)) return null
-  const xConfirmButton = document.evaluate(
-    '//*[@id="layers"]/div[2]/div/div/div/div/div/div[2]/div[2]/div[2]/button[1]',
-    document,
-    null,
-    XPathResult.FIRST_ORDERED_NODE_TYPE,
-    null
-  ).singleNodeValue
-  if (!(xConfirmButton instanceof HTMLButtonElement) || !isAvailable(xConfirmButton)) return null
-  if (xConfirmButton.textContent?.trim() || xConfirmButton.getAttribute('aria-label')?.trim()) return null
-  const sheet = xConfirmButton.closest(DIALOG_SELECTOR)
-  if (!sheet) return null
-  const text = confirmationText(sheet).toLowerCase()
-  if (!matchesSheetTarget(sheet, target, text)) return null
-  const question = text.split(/[?？]/, 1)[0].trim().replace(/しますか$/, '')
-  if (!question.includes(target) || !isBlockAction(question, target)) return null
-  console.warn('findBlockConfirmButton: absolute XPath fallback matched')
-  return xConfirmButton
+  const selector = `button[data-testid="confirmationSheetConfirm"], :is(${DIALOG_SELECTOR}) button`
+  const matches = Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
+    .filter(button => canPressBlock(button, target) && matchesSheetTarget(button.closest(DIALOG_SELECTOR) ?? button, target, true))
+  return matches.length === 1 ? matches[0] : null
 }
 
 const hasBlockConfirmation = (username: string): boolean => {

@@ -1,4 +1,4 @@
-# Chrome Web Store 掲載文（日本語）
+# Chrome Web Store 掲載文（日本語・1.0.28）
 
 ## 短い説明
 
