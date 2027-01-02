@@ -148,8 +148,7 @@ const blockTweetAuthor = async (
     else if (menuItem) menuItem.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     return false
   }
-  const confirmation = trackBlockConfirmation(username)
-  menuItem.dispatchEvent(createClickEvent())
+  const confirmation = trackBlockConfirmation(username, () => menuItem.dispatchEvent(createClickEvent()))
   const confirmButton = confirmation.find() ?? await waitForBlockAction(confirmation.find)
   if (!confirmButton || !stillTarget() || confirmation.find() !== confirmButton) {
     confirmation.cancel()
@@ -301,16 +300,16 @@ const LIST_SELECTOR = '[role="feed"], [role="list"], ul, ol, main, [role="main"]
 let warned = false
 const missingButtons = (root: HTMLElement) => {
   if (warned || !root.isConnected || root.querySelector(`.${BLOCK_BUTTON_CLASS}`)) return false
-  const loading = new Set(Array.from(root.querySelectorAll(LOADER_SELECTOR))
+  const loading = Array.from(root.querySelectorAll(LOADER_SELECTOR))
     .filter(loader => !loader.closest('aside, nav, [role="complementary"]') && isPresented(loader))
-    .map(loader => loader.closest(LIST_SELECTOR) ?? root))
+    .map(loader => loader.closest(LIST_SELECTOR))
   const self = getCurrentUsername()?.toLowerCase()
   let count = 0
   for (const article of root.querySelectorAll<HTMLElement>(TWEET_SELECTOR)) {
     if (article.parentElement?.closest(TWEET_SELECTOR) || article.closest('[hidden], [aria-hidden="true"]')) continue
     const name = readPost(article)?.username ?? article.textContent.match(/@(\w{1,15})\b/)?.[1]
     if (!name || name.toLowerCase() === self || article.closest('[aria-busy="true"]')) continue
-    if (loading.has(article.closest(LIST_SELECTOR) ?? root)) continue
+    if (loading.some(region => region ? region.contains(article) : !article.closest(LIST_SELECTOR))) continue
     if (++count >= 2) return true
   }
   return false

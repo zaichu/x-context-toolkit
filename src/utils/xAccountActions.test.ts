@@ -197,6 +197,17 @@ describe('findBlockConfirmButton', () => {
     },
   )
 
+  it.each(['aria-labelledby', 'aria-describedby'])('非表示の%s参照先に別人がいれば確定しない', attribute => {
+    document.body.innerHTML = `<div role="dialog" ${attribute}="detail">
+      <h2>Block @taro_demo?</h2><p hidden id="detail"><span>@hanako_demo</span></p><button>Block</button>
+    </div>`
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+    document.getElementById('detail')!.textContent = '@taro_demo'
+    expect(findBlockConfirmButton('taro_demo')).toBe(document.querySelector('button'))
+    document.querySelector('h2')!.textContent = 'Block?'
+    expect(findBlockConfirmButton('taro_demo')).toBeNull()
+  })
+
   it('読み上げ用の説明が別人を指したら押さない', () => {
     document.body.innerHTML = `<p id="description">@hanako_demo</p>
       <div role="dialog" aria-describedby="description">Block @taro_demo?<button>Block</button></div>`

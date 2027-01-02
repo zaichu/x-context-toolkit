@@ -106,17 +106,24 @@ const confirmationText = (node: Node): string => {
 
 const matchesSheetTarget = (sheet: Element, target: string, requireName = false): boolean => {
   const body = confirmationText(sheet).toLowerCase()
-  const parts = [body, sheet.getAttribute('aria-label')?.toLowerCase() ?? '']
+  const visible = [body]
+  const accessible = [sheet.getAttribute('aria-label') ?? '']
   const references = [sheet.getAttribute('aria-labelledby'), sheet.getAttribute('aria-describedby')]
   for (const id of references.join(' ').match(/\S+/g) ?? []) {
-    const heading = document.getElementById(id)
-    if (heading) parts.push(confirmationText(heading).toLowerCase())
-    else if (!matchesTarget(body, target, false)) return false
+    const reference = document.getElementById(id)
+    if (!reference) {
+      if (!matchesTarget(body, target, false)) return false
+      continue
+    }
+    visible.push(confirmationText(reference).toLowerCase())
+    // 直接参照された非表示の説明も読み上げられるため、別人の名前があれば中止する。
+    accessible.push(reference.textContent, reference.getAttribute('aria-label') ?? '')
   }
-  return matchesTarget(parts.join(' '), target, !requireName)
+  return matchesTarget(visible.join(' '), target, !requireName) &&
+    matchesTarget(accessible.join(' ').toLowerCase(), target, true)
 }
 
-export const trackBlockConfirmation = (username: string) => {
+export const trackBlockConfirmation = (username: string, open: () => void) => {
   const previous = new Set(document.querySelectorAll(`button, ${DIALOG_SELECTOR}`))
   const opened = new Set<Element>()
   const currentSheet = () => {
@@ -125,6 +132,9 @@ export const trackBlockConfirmation = (username: string) => {
     }
     return opened.size === 1 ? [...opened][0] : null
   }
+  open()
+  const openedByClick = currentSheet()
+  const buttonsAtClick = new Set(openedByClick?.querySelectorAll('button'))
   const find = () => {
     const sheet = currentSheet()
     const button = findBlockConfirmButton(username)
@@ -133,12 +143,12 @@ export const trackBlockConfirmation = (username: string) => {
   }
   const cancel = () => {
     const sheet = currentSheet()
-    if (!sheet?.isConnected) return
+    if (!sheet?.isConnected || sheet !== openedByClick) return
     const buttons = Array.from(sheet.querySelectorAll('button')).filter(button =>
       !previous.has(button) && button.closest(DIALOG_SELECTOR) === sheet && isAvailable(button))
     const cancelButton = buttons.find(button => /^(cancel|キャンセル)$/i.test(button.textContent.trim()))
     const block = buttons.find(button => /^(block|ブロック)$/i.test(button.textContent.trim()))
-    if (buttons.length === 2 && block && cancelButton) {
+    if (buttons.length === 2 && block && cancelButton && buttons.every(button => buttonsAtClick.has(button))) {
       cancelButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     }
   }

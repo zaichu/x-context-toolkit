@@ -726,6 +726,32 @@ describe('ブロックボタンのクリック挙動', () => {
     expect(notify).toHaveBeenCalledOnce()
   })
 
+  it.each(['新規', '枠を再利用'])('待機中に別操作で開いた確認は確定もキャンセルもしない（%s）', async mode => {
+    vi.useFakeTimers()
+    const notify = stubSendMessage()
+    const article = buildTweetArticle('taro_demo')
+    document.body.append(article)
+    const dialog = document.createElement('div')
+    dialog.role = 'dialog'
+    const select = vi.fn(() => {
+      if (mode === '枠を再利用') document.body.append(dialog)
+    })
+    article.querySelector('[data-testid="caret"]')!.addEventListener('click', () => {
+      appendMenuItem('taro_demo').onclick = select
+    })
+    insertBlockButton(article)!.click()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(select).toHaveBeenCalledOnce()
+    dialog.innerHTML = 'Block @hanako_demo?<button>Cancel</button><button>Block</button>'
+    const click = vi.fn()
+    dialog.addEventListener('click', click)
+    if (!dialog.isConnected) document.body.append(dialog)
+    await vi.runAllTimersAsync()
+    expect(click).not.toHaveBeenCalled()
+    expect(dialog.isConnected).toBe(true)
+    expect(notify).toHaveBeenCalledOnce()
+  })
+
   it('別ユーザー向けのメニュー項目は操作しない', async () => {
     const sendMessage = stubSendMessage()
 
@@ -1139,6 +1165,25 @@ describe('投稿のリンクとメニューの位置', () => {
     } finally {
       observer.disconnect()
       document.body.removeAttribute('aria-busy')
+    }
+  })
+
+  it('一覧の直後に進捗が出ている間は知らせない', async () => {
+    vi.useFakeTimers()
+    const notify = stubSendMessage()
+    document.body.innerHTML = '<main><ul></ul><div role="progressbar"></div></main>'
+    const list = document.querySelector('ul')!
+    for (let i = 0; i < 2; i++) {
+      const row = document.createElement('li')
+      row.append(post('本文'))
+      list.append(row)
+    }
+    const observer = observeTweetArticles()
+    try {
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(notify).not.toHaveBeenCalled()
+    } finally {
+      observer.disconnect()
     }
   })
 
